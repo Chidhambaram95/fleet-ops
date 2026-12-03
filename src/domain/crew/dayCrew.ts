@@ -38,7 +38,7 @@ export function missingDuties(crew: DayCrewMap, busId: string): CrewJob[] {
 
 /**
  * Yesterday's crew for the slots still empty today, skipping anyone who has
- * left or is already on another bus in the same job today.
+ * left or is already on duty today (a person works one bus a day).
  */
 export function copyFromDay(
   previous: DayCrewMap,
@@ -51,7 +51,7 @@ export function copyFromDay(
   for (const onBus of today.values()) {
     for (const duty of DUTIES) {
       const id = onBus[duty];
-      if (id) taken.add(`${duty}:${id}`);
+      if (id) taken.add(id);
     }
   }
   const fills: { busId: string; duty: CrewJob; personId: string }[] = [];
@@ -60,12 +60,43 @@ export function copyFromDay(
     const now = today.get(busId) ?? {};
     for (const duty of DUTIES) {
       const personId = before[duty];
-      if (!personId || now[duty] || !active.has(personId) || taken.has(`${duty}:${personId}`)) continue;
-      taken.add(`${duty}:${personId}`);
+      if (!personId || now[duty] || !active.has(personId) || taken.has(personId)) continue;
+      taken.add(personId);
       fills.push({ busId, duty, personId });
     }
   }
   return fills;
+}
+
+/** One job on one bus, and who does it ("" clears it). */
+export type CrewSlotChange = { busId: string; duty: CrewJob; personId: string };
+
+/**
+ * The rows to save when someone is picked for a job. A person works one bus a
+ * day, so if they are already on another bus they move: when they did the same
+ * job there, the person they replace here takes their place (a swap);
+ * otherwise their old job is left empty. `moved` names the bus they left.
+ */
+export function crewChange(
+  today: DayCrewMap,
+  busId: string,
+  duty: CrewJob,
+  personId: string,
+): { rows: CrewSlotChange[]; moved: { busId: string; duty: CrewJob; personId: string }[] } {
+  const rows: CrewSlotChange[] = [{ busId, duty, personId }];
+  const moved: { busId: string; duty: CrewJob; personId: string }[] = [];
+  if (!personId) return { rows, moved };
+  const replaced = today.get(busId)?.[duty] ?? "";
+  for (const [otherBus, onBus] of today) {
+    if (otherBus === busId) continue;
+    for (const otherDuty of DUTIES) {
+      if (onBus[otherDuty] !== personId) continue;
+      const takesOver = otherDuty === duty ? replaced : "";
+      rows.push({ busId: otherBus, duty: otherDuty, personId: takesOver });
+      moved.push({ busId: otherBus, duty: otherDuty, personId: takesOver });
+    }
+  }
+  return { rows, moved };
 }
 
 /** People to offer for a job: those hired for it first, then the rest of the Town crew. */

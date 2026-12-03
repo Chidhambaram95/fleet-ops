@@ -3,10 +3,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { useState } from "react";
-import { listDayCrew, setDayCrew } from "@data/crew/dayCrew";
+import { listDayCrew, setDayCrewRows } from "@data/crew/dayCrew";
 import { listCrewPeople } from "@data/crew/people";
 import {
   copyFromDay,
+  crewChange,
   dayCrewMap,
   DUTIES,
   JOB_LABELS,
@@ -58,10 +59,12 @@ export function DayCrewCard({
   );
   const [saving, setSaving] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [moveNote, setMoveNote] = useState("");
 
   async function run(key: string, action: () => Promise<void>) {
     setSaving(key);
     setSaveError("");
+    setMoveNote("");
     try {
       await action();
     } catch (actionError) {
@@ -73,6 +76,8 @@ export function DayCrewCard({
   }
 
   const busIds = buses.map((bus) => bus.id);
+  const personName = (id: string) => data.people.find((person) => person.id === id)?.name ?? "That person";
+  const busLabel = (id: string) => buses.find((bus) => bus.id === id)?.registrationNumber ?? "the other bus";
   const copies = copyFromDay(data.yesterday, data.today, busIds, data.people);
   const needing = buses.filter((bus) => busesWithEntries.has(bus.id) && missingDuties(data.today, bus.id).length > 0);
 
@@ -85,11 +90,7 @@ export function DayCrewCard({
             type="button"
             disabled={Boolean(saving)}
             onClick={() =>
-              void run("copy", async () => {
-                for (const fill of copies) {
-                  await setDayCrew(supabase, organizationId, day, fill.busId, fill.duty, fill.personId);
-                }
-              })
+              void run("copy", () => setDayCrewRows(supabase, organizationId, day, copies))
             }
             className="min-h-10 rounded-lg bg-brand-soft px-4 text-sm font-semibold text-brand-dark disabled:opacity-50"
           >
@@ -106,6 +107,11 @@ export function DayCrewCard({
       ) : null}
       <ErrorText message={error} />
       <ErrorText message={saveError} />
+      {moveNote ? (
+        <p role="status" className="rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-dark">
+          {moveNote}
+        </p>
+      ) : null}
       {!loading && data.people.length === 0 ? (
         <p className="text-sm text-muted">
           Add your drivers and conductors under{" "}
@@ -140,11 +146,23 @@ export function DayCrewCard({
                     people={data.people}
                     needed={missing.includes(duty)}
                     disabled={!canWrite || loading || Boolean(saving)}
-                    onChange={(personId) =>
-                      void run(`${bus.id}:${duty}`, () =>
-                        setDayCrew(supabase, organizationId, day, bus.id, duty, personId),
-                      )
-                    }
+                    onChange={(personId) => {
+                      const change = crewChange(data.today, bus.id, duty, personId);
+                      void run(`${bus.id}:${duty}`, async () => {
+                        await setDayCrewRows(supabase, organizationId, day, change.rows);
+                        setMoveNote(
+                          change.moved
+                            .map((move) => {
+                              const job = JOB_LABELS[move.duty].toLowerCase();
+                              const from = busLabel(move.busId);
+                              return move.personId
+                                ? `${personName(personId)} moved from ${from}. ${personName(move.personId)} is now its ${job}.`
+                                : `${personName(personId)} moved from ${from}, so its ${job} is empty now.`;
+                            })
+                            .join(" "),
+                        );
+                      });
+                    }}
                     busLabel={bus.registrationNumber}
                   />
                 ))}

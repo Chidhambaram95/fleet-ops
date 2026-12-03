@@ -7,6 +7,7 @@ import { changedAtLabel, changedByLabel, changeTitle } from "@domain/history/des
 import type { HistoryRow } from "@domain/history/types";
 import { friendlyErrorMessage } from "@domain/platform/errors";
 import { canManage, type UserRole } from "@domain/rbac/roles";
+import { useSession } from "@/components/billing/OrgContext";
 
 type Target = { day: string } | { tripId: string };
 
@@ -24,7 +25,8 @@ function timeLabel(iso: string) {
 
 /**
  * Shows when a day (or a trip sheet) is closed. Admins and managers can open
- * it for 30 minutes with a comment, or close today's day early.
+ * it for 30 minutes with a comment. Admins and managers of all modules can
+ * also close today's day early.
  * `onLockedChange` tells the screen whether this person can edit right now.
  */
 export function RecordLock({
@@ -49,6 +51,7 @@ export function RecordLock({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { companyArea } = useSession();
 
   const load = useCallback(async () => {
     if (!organizationId || (!day && !tripId)) return;
@@ -130,9 +133,11 @@ export function RecordLock({
 
   const what = tripId ? "trip sheet" : "day";
   const manager = canOpen(role);
+  // Closing freezes every module's entries, so only admins and managers of all modules close a day.
+  const canClose = manager && companyArea;
 
   if (!frozen) {
-    if (tripId || !manager) return null;
+    if (tripId || !canClose) return null;
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {step === "close" ? (
