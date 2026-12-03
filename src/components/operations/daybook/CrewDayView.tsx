@@ -79,12 +79,14 @@ export function CrewDayView({ book, form, odo }: { book: DayBook; form: EntryFor
             ) : null}
             <button
               type="submit"
-              disabled={odometerSaving || org.viewOnly}
+              disabled={odometerSaving || org.viewOnly || book.dayLocked}
               className="h-12 rounded-lg bg-brand px-4 text-base font-semibold text-white disabled:opacity-50"
             >
               {org.viewOnly
                 ? "View only until payment is received"
-                : odometerSaving
+                : book.dayLocked
+                  ? "Today is closed"
+                  : odometerSaving
                   ? "Saving…"
                   : "Save odometer"}
             </button>

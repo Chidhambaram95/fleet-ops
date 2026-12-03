@@ -46,7 +46,7 @@ do $$ declare v text; begin
   from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f' and p.prosecdef
     and has_function_privilege('authenticated', p.oid, 'execute')
-    and p.prosrc !~* 'auth\.uid|is_org_member|is_super_admin|get_user_role|is_trip_editor|my_module'
+    and p.prosrc !~* 'auth\.uid|is_org_member|is_super_admin|get_user_role|is_trip_editor|my_module|can_close_day'
     and p.proname not in (
       -- Read one small fact for the row rules; they return no row data.
       'bus_module', 'person_module', 'trip_module', 'loan_bus_ids', 'is_day_frozen',

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { DayCrewRow } from "@domain/crew/dayCrew";
+import type { CrewSlotChange, DayCrewRow } from "@domain/crew/dayCrew";
 import type { CrewJob } from "@domain/crew/types";
 
 /** The Town crew on duty on one day, for every bus of the company. */
@@ -25,29 +25,22 @@ export async function listDayCrew(
   }));
 }
 
-/** Puts a person on a bus for the day, or clears the job when personId is empty. */
-export async function setDayCrew(
+/**
+ * Saves several jobs in one go: all of them or none. The one-bus-a-day rule is
+ * checked on the finished day, so two people can swap buses in one save.
+ */
+export async function setDayCrewRows(
   client: SupabaseClient,
   organizationId: string,
   day: string,
-  busId: string,
-  duty: CrewJob,
-  personId: string,
+  rows: readonly CrewSlotChange[],
 ): Promise<void> {
-  const { error } = personId
-    ? await client
-        .from("day_crew")
-        .upsert(
-          { organization_id: organizationId, day, bus_id: busId, duty, person_id: personId },
-          { onConflict: "bus_id,day,duty" },
-        )
-    : await client
-        .from("day_crew")
-        .delete()
-        .eq("organization_id", organizationId)
-        .eq("bus_id", busId)
-        .eq("day", day)
-        .eq("duty", duty);
+  if (!rows.length) return;
+  const { error } = await client.rpc("set_day_crew", {
+    p_org: organizationId,
+    p_day: day,
+    p_rows: rows.map((row) => ({ bus_id: row.busId, duty: row.duty, person_id: row.personId })),
+  });
   if (error) {
     throw new Error(error.message);
   }
