@@ -1,48 +1,39 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  signInWithEmail,
-  signUpWithEmail,
-} from "@data/auth/email";
+import { parseLoginId } from "@domain/auth/loginId";
+import { signInWithEmail } from "@data/auth/email";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 
 function messageFromUnknown(error: unknown) {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-export function AuthForm({ mode }: { mode: "login" | "signup" }) {
+/** The sign-in form. Accounts are made from an invite or by a company admin, never here. */
+export function AuthForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [info, setInfo] = useState("");
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    setInfo("");
 
     const client = createBrowserSupabaseClient();
     try {
-      if (mode === "login") {
-        await signInWithEmail(client, email.trim(), password);
-        router.replace("/");
-        router.refresh();
+      const login = parseLoginId(email);
+      if (!login) {
+        setError("Enter your email or your 10-digit phone number.");
         return;
       }
-
-      const result = await signUpWithEmail(client, email.trim(), password);
-      if (result.session) {
-        router.replace("/");
-        router.refresh();
-        return;
-      }
-
-      setInfo("Check your email to confirm the account, then sign in.");
+      await signInWithEmail(client, login.email, password);
+      router.replace("/");
+      router.refresh();
     } catch (authError) {
       setError(messageFromUnknown(authError));
     } finally {
@@ -55,41 +46,40 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       onSubmit={(event) => void onSubmit(event)}
       className="flex flex-col gap-3"
     >
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        Email
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
+        Email or phone number
         <input
-          type="email"
-          autoComplete="email"
+          type="text"
+          inputMode="email"
+          autoComplete="username"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           required
-          className="rounded-xl border border-stone-200 bg-stone-50 px-3 text-base font-normal"
+          className="h-12 rounded-lg border border-line-strong bg-surface px-4 text-base font-normal"
         />
       </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">
+      <label className="flex flex-col gap-1.5 text-sm font-semibold">
         Password
         <input
           type="password"
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
           minLength={6}
           required
-          className="rounded-xl border border-stone-200 bg-stone-50 px-3 text-base font-normal"
+          className="h-12 rounded-lg border border-line-strong bg-surface px-4 text-base font-normal"
         />
       </label>
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
-      {info ? <p className="text-sm text-stone-700">{info}</p> : null}
+      <Link href="/forgot-password" className="self-end text-sm font-semibold text-brand">
+        Forgot password?
+      </Link>
+      {error ? <p className="text-sm text-money-out">{error}</p> : null}
       <button
         type="submit"
         disabled={busy}
-        className="rounded-xl bg-orange-700 px-4 text-base font-semibold text-white disabled:opacity-60"
+        className="h-12 rounded-lg bg-brand px-4 text-base font-semibold text-white disabled:opacity-60"
       >
-        {busy
-          ? "Please wait…"
-          : mode === "login"
-            ? "Sign in"
-            : "Create account"}
+        {busy ? "Please wait…" : "Sign in"}
       </button>
     </form>
   );

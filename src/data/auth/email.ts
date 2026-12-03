@@ -11,20 +11,23 @@ export async function signInWithEmail(
   }
 }
 
-export async function signUpWithEmail(
-  client: SupabaseClient,
-  email: string,
-  password: string,
-) {
-  const { data, error } = await client.auth.signUp({ email, password });
+export async function signOut(client: SupabaseClient) {
+  const { error } = await client.auth.signOut();
   if (error) {
     throw new Error(error.message);
   }
-  return data;
 }
 
-export async function signOut(client: SupabaseClient) {
-  const { error } = await client.auth.signOut();
+/** Sends the reset link. It opens /reset-password on this same browser. */
+export async function sendPasswordReset(client: SupabaseClient, email: string, redirectTo: string) {
+  const { error } = await client.auth.resetPasswordForEmail(email, { redirectTo });
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function setNewPassword(client: SupabaseClient, password: string) {
+  const { error } = await client.auth.updateUser({ password });
   if (error) {
     throw new Error(error.message);
   }

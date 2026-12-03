@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { throwIfError } from "@data/supabase/errors";
 import { getAuthenticatedUserId } from "@data/auth/session";
+import { shareInFlight } from "@data/supabase/inflight";
 import type { Bus, DailyEntry, NewBus, NewDailyEntry } from "@domain/operations/types";
 import {
   isUserRole,
@@ -15,12 +17,7 @@ import {
   type DailyEntryRow,
 } from "./mappers";
 import type { OperationsRepository, TeamRepository } from "./repository";
-
-function throwIfError(error: { message: string; code?: string } | null) {
-  if (error) {
-    throw new Error(error.message);
-  }
-}
+import { isModuleId, type ModuleId } from "@domain/modules/modules";
 
 function isDuplicate(error: { message: string; code?: string }) {
   return error.code === "23505" || error.message.toLowerCase().includes("duplicate");
@@ -29,6 +26,7 @@ function isDuplicate(error: { message: string; code?: string }) {
 type MemberRow = {
   user_id: string;
   role: string;
+  module?: string | null;
 };
 
 type ProfileRow = {
@@ -41,37 +39,66 @@ type AssignmentRow = {
   bus_id: string;
 };
 
+const BUS_COLUMNS =
+  "id, registration_number, route_label, bus_type, seats, seat_layout, permit_type, runs_with";
+
+function busFields(input: NewBus) {
+  const registrationNumber = input.registrationNumber.trim();
+  const routeLabel = input.routeLabel.trim();
+  const busType = input.busType ?? "town";
+  if (!registrationNumber) {
+    throw new Error("Registration number is required.");
+  }
+  if (busType === "town" && !routeLabel) {
+    throw new Error("Registration number and route are required.");
+  }
+  return {
+    registration_number: registrationNumber,
+    route_label: routeLabel,
+    bus_type: busType,
+    seats: input.seats ?? null,
+    seat_layout: input.seatLayout ?? "",
+    permit_type: input.permitType?.trim() ?? "",
+    runs_with: input.runsWith?.trim() ?? "",
+  };
+}
+
 export class SupabaseOperationsRepository
   implements OperationsRepository, TeamRepository
 {
   constructor(private readonly client: SupabaseClient) {}
 
-  async listBuses(organizationId: string) {
+  listBuses(organizationId: string): Promise<Bus[]> {
+    return shareInFlight(`buses:${organizationId}`, () => this.loadBuses(organizationId));
+  }
+
+  private async loadBuses(organizationId: string): Promise<Bus[]> {
     const { data, error } = await this.client
       .from("buses")
-      .select("id, registration_number, route_label")
+      .select(BUS_COLUMNS)
       .eq("organization_id", organizationId)
       .order("registration_number", { ascending: true });
 
-    throwIfError(error);
-    return ((data ?? []) as BusRow[]).map(mapBus);
+    if (error) {
+      // Database not migrated to company/bus-type columns yet.
+      const legacy = await this.client
+        .from("buses")
+        .select("id, registration_number, route_label")
+        .eq("organization_id", organizationId)
+        .order("registration_number", { ascending: true });
+      throwIfError(legacy.error);
+      return ((legacy.data ?? []) as BusRow[]).map(mapBus);
+    }
+    return ((data ?? []) as unknown as BusRow[]).map(mapBus);
   }
 
   async createBus(organizationId: string, input: NewBus): Promise<Bus> {
-    const registrationNumber = input.registrationNumber.trim();
-    const routeLabel = input.routeLabel.trim();
-    if (!registrationNumber || !routeLabel) {
-      throw new Error("Registration number and route are required.");
-    }
+    const fields = busFields(input);
 
     const { data, error } = await this.client
       .from("buses")
-      .insert({
-        organization_id: organizationId,
-        registration_number: registrationNumber,
-        route_label: routeLabel,
-      })
-      .select("id, registration_number, route_label")
+      .insert({ organization_id: organizationId, ...fields })
+      .select(BUS_COLUMNS)
       .single();
 
     if (error && isDuplicate(error)) {
@@ -81,25 +108,18 @@ export class SupabaseOperationsRepository
     if (!data) {
       throw new Error("Could not add that bus.");
     }
-    return mapBus(data as BusRow);
+    return mapBus(data as unknown as BusRow);
   }
 
   async updateBus(organizationId: string, busId: string, input: NewBus): Promise<Bus> {
-    const registrationNumber = input.registrationNumber.trim();
-    const routeLabel = input.routeLabel.trim();
-    if (!registrationNumber || !routeLabel) {
-      throw new Error("Registration number and route are required.");
-    }
+    const fields = busFields(input);
 
     const { data, error } = await this.client
       .from("buses")
-      .update({
-        registration_number: registrationNumber,
-        route_label: routeLabel,
-      })
+      .update(fields)
       .eq("organization_id", organizationId)
       .eq("id", busId)
-      .select("id, registration_number, route_label");
+      .select(BUS_COLUMNS);
 
     if (error && isDuplicate(error)) {
       throw new Error("A bus with that registration number already exists.");
@@ -109,7 +129,7 @@ export class SupabaseOperationsRepository
     if (!row) {
       throw new Error("Could not update that bus.");
     }
-    return mapBus(row as BusRow);
+    return mapBus(row as unknown as BusRow);
   }
 
   async deleteBus(organizationId: string, busId: string) {
@@ -159,29 +179,37 @@ export class SupabaseOperationsRepository
     }
 
     const createdBy = await getAuthenticatedUserId(this.client);
+    // Crew can add entries but not read them back, so the row is built here
+    // instead of returned by the insert.
+    const row: DailyEntryRow = {
+      id: crypto.randomUUID(),
+      bus_id: input.busId,
+      entry_date: input.date,
+      kind: input.kind,
+      category: input.category,
+      amount_inr: amountInr,
+      note: input.note.trim(),
+      created_at: new Date().toISOString(),
+    };
 
-    const { data, error } = await this.client
-      .from("daily_entries")
-      .insert({
-        organization_id: organizationId,
-        bus_id: input.busId,
-        entry_date: input.date,
-        kind: input.kind,
-        category: input.category,
-        amount_inr: amountInr,
-        note: input.note.trim(),
-        created_by: createdBy,
-      })
-      .select(
-        "id, bus_id, entry_date, kind, category, amount_inr, note, created_at",
-      )
-      .single();
+    const { error } = await this.client.from("daily_entries").insert({
+      id: row.id,
+      organization_id: organizationId,
+      bus_id: row.bus_id,
+      entry_date: row.entry_date,
+      kind: row.kind,
+      category: row.category,
+      amount_inr: row.amount_inr,
+      note: row.note,
+      created_by: createdBy,
+      // Only sent when given, so entries still save before migration 0024.
+      ...(input.litres != null || input.odometerKm != null
+        ? { litres: input.litres ?? null, odometer_km: input.odometerKm ?? null, full_tank: Boolean(input.fullTank) }
+        : {}),
+    });
 
     throwIfError(error);
-    if (!data) {
-      throw new Error("Save did not return an entry.");
-    }
-    return mapDailyEntry(data as DailyEntryRow);
+    return { ...mapDailyEntry(row), litres: input.litres ?? null, odometerKm: input.odometerKm ?? null, fullTank: Boolean(input.fullTank) };
   }
 
   async removeEntry(organizationId: string, id: string) {
@@ -194,11 +222,19 @@ export class SupabaseOperationsRepository
   }
 
   async getOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> {
-    const { data, error } = await this.client
+    const withModule = await this.client
       .from("organization_members")
-      .select("user_id, role")
+      .select("user_id, role, module")
       .eq("organization_id", organizationId)
       .order("created_at", { ascending: true });
+    // Before migration 0015 there is no module column; everyone sees every module.
+    const { data, error } = withModule.error
+      ? await this.client
+          .from("organization_members")
+          .select("user_id, role")
+          .eq("organization_id", organizationId)
+          .order("created_at", { ascending: true })
+      : withModule;
 
     throwIfError(error);
     const members = (data ?? []) as MemberRow[];
@@ -242,30 +278,23 @@ export class SupabaseOperationsRepository
         displayName: names.get(member.user_id) || "Member",
         role,
         busId: buses.get(member.user_id) ?? null,
+        module: isModuleId(member.module) ? member.module : null,
       };
     });
   }
 
-  async addOrganizationMember(organizationId: string, userId: string, role: UserRole) {
-    if (!isUserRole(role)) {
-      throw new Error("Choose a valid role.");
-    }
-
+  /** Limits a manager to one module, or null for every module. */
+  async updateMemberModule(organizationId: string, userId: string, module: ModuleId | null) {
     const { data, error } = await this.client
       .from("organization_members")
-      .insert({
-        organization_id: organizationId,
-        user_id: userId,
-        role,
-      })
+      .update({ module })
+      .eq("organization_id", organizationId)
+      .eq("user_id", userId)
       .select("user_id");
 
-    if (error && isDuplicate(error)) {
-      throw new Error("That person is already in this organization.");
-    }
     throwIfError(error);
     if (!data?.length) {
-      throw new Error("Could not add that member.");
+      throw new Error("Could not update that member.");
     }
   }
 

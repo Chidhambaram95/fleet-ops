@@ -8,6 +8,11 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   crew: "Crew",
 };
 
+/** Admins and managers: the people who run the company day to day. */
+export function canManage(role: UserRole | null | undefined): boolean {
+  return role === "admin" || role === "manager";
+}
+
 export function isUserRole(value: string): value is UserRole {
   return (USER_ROLES as readonly string[]).includes(value);
 }
@@ -26,15 +31,13 @@ export function normalizeUserRole(value: string): UserRole | null {
   return null;
 }
 
-export function canManageBuses(role: UserRole) {
-  return role === "admin";
-}
-
 export type OrganizationMember = {
   userId: string;
   displayName: string;
   role: UserRole;
   busId: string | null;
+  /** A manager limited to one module; null means every module. */
+  module: "town" | "omni" | "tour" | null;
 };
 
 export type CrewAssignment = {
