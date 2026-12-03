@@ -38,7 +38,8 @@ insert into public.crew_assignments (organization_id, user_id, bus_id) values
 insert into public.crew_people (id, organization_id, name, job, module, active) values
   ('00000000-0000-0000-0000-000000310f01', '00000000-0000-0000-0000-00000000031a', 'Murugan', 'driver', 'town', true),
   ('00000000-0000-0000-0000-000000310f02', '00000000-0000-0000-0000-00000000031a', 'Arul', 'conductor', 'town', true),
-  ('00000000-0000-0000-0000-000000310f03', '00000000-0000-0000-0000-00000000031a', 'Selvam', 'driver', 'omni', true);
+  ('00000000-0000-0000-0000-000000310f03', '00000000-0000-0000-0000-00000000031a', 'Selvam', 'driver', 'omni', true),
+  ('00000000-0000-0000-0000-000000310f04', '00000000-0000-0000-0000-00000000031a', 'Kannan', 'driver', 'town', true);
 
 set local role authenticated;
 \pset tuples_only on
@@ -49,7 +50,7 @@ do $$ declare n int; begin
   n := public.set_day_crew('00000000-0000-0000-0000-00000000031a', public.today_ist(), jsonb_build_array(
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b01', 'duty', 'driver', 'person_id', '00000000-0000-0000-0000-000000310f01'),
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b01', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000310f02'),
-    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b02', 'duty', 'driver', 'person_id', '00000000-0000-0000-0000-000000310f01')));
+    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b02', 'duty', 'driver', 'person_id', '00000000-0000-0000-0000-000000310f04')));
   if n <> 3 then raise exception 'FAIL B1 saved % rows, expected 3', n; end if;
   select count(*) into n from public.day_crew where day = public.today_ist();
   if n <> 3 then raise exception 'FAIL B1 found % rows', n; end if;
@@ -57,10 +58,11 @@ do $$ declare n int; begin
 end $$;
 
 -- B2 calling it again with a different driver replaces the person; an empty person clears the job.
+-- (Arul leaves TN 31 T 0001 first, because 0035 keeps each person on one bus a day.)
 do $$ declare who uuid; n int; begin
   perform public.set_day_crew('00000000-0000-0000-0000-00000000031a', public.today_ist(), jsonb_build_array(
-    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b02', 'duty', 'driver', 'person_id', '00000000-0000-0000-0000-000000310f02'),
-    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b01', 'duty', 'conductor', 'person_id', '')));
+    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b01', 'duty', 'conductor', 'person_id', ''),
+    jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b02', 'duty', 'driver', 'person_id', '00000000-0000-0000-0000-000000310f02')));
   select person_id into who from public.day_crew where bus_id = '00000000-0000-0000-0000-000000310b02' and duty = 'driver' and day = public.today_ist();
   if who is distinct from '00000000-0000-0000-0000-000000310f02'::uuid then raise exception 'FAIL B2 driver not replaced'; end if;
   select count(*) into n from public.day_crew where bus_id = '00000000-0000-0000-0000-000000310b01' and duty = 'conductor' and day = public.today_ist();

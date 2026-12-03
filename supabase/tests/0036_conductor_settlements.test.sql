@@ -181,8 +181,8 @@ do $$ begin
   insert into public.day_crew (organization_id, day, bus_id, duty, person_id) values
     ('00000000-0000-0000-0000-00000000036a', public.today_ist() - 1, '00000000-0000-0000-0000-000000360b02', 'driver', '00000000-0000-0000-0000-000000360f01'),
     ('00000000-0000-0000-0000-00000000036a', public.today_ist() - 1, '00000000-0000-0000-0000-000000360b02', 'conductor', '00000000-0000-0000-0000-000000360f03');
-  insert into public.daily_entries (organization_id, bus_id, entry_date, kind, category, amount_inr)
-  values ('00000000-0000-0000-0000-00000000036a', '00000000-0000-0000-0000-000000360b02', public.today_ist() - 1, 'income', 'ticket_collection', 1000);
+  insert into public.daily_entries (organization_id, bus_id, entry_date, kind, category, amount_inr, created_by)
+  values ('00000000-0000-0000-0000-00000000036a', '00000000-0000-0000-0000-000000360b02', public.today_ist() - 1, 'income', 'ticket_collection', 1000, auth.uid());
   begin
     perform public.waive_conductor_settlement('00000000-0000-0000-0000-00000000036a', public.today_ist() - 1, '00000000-0000-0000-0000-000000360b02', '00000000-0000-0000-0000-000000360f03', '');
     raise exception 'FAIL S11 waived without a reason';

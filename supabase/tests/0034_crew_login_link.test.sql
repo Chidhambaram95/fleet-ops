@@ -91,10 +91,12 @@ do $$ begin
   raise notice 'PASS L5 only an admin links logins';
 end $$;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000034c1');
-do $$ begin
+do $$ declare n int; begin
+  -- Row security hides the change from crew, so it either errors or touches no rows.
   begin
     update public.crew_people set user_id = null where id = '00000000-0000-0000-0000-000000340f02';
-    raise exception 'FAIL L5 crew unlinked themselves';
+    get diagnostics n = row_count;
+    if n > 0 then raise exception 'FAIL L5 crew unlinked themselves'; end if;
   exception when raise_exception then
     if sqlerrm like 'FAIL%' then raise; end if;
   when others then null;

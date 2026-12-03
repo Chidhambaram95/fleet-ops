@@ -121,6 +121,7 @@ export function RecordLock({
       setStep("");
       await load();
     } catch (closeError) {
+      setStep("");
       setError(friendlyErrorMessage(closeError));
     } finally {
       setBusy(false);

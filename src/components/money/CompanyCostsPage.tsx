@@ -14,6 +14,7 @@ import type { Bus } from "@domain/operations/types";
 import { MODULE_LABELS, type ModuleId } from "@domain/modules/modules";
 import { formatInr, todayInIst } from "@domain/operations/totals";
 import { useOrg } from "@/components/billing/OrgContext";
+import { RecordLock } from "@/components/history/RecordLock";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 import {
   Card,
@@ -212,12 +213,12 @@ function AppliesToPicker({
       ) : null}
       <p className="text-xs text-muted">
         {value.appliesTo === "all"
-          ? `Split among all ${plural(buses.length)} in reports, by the days each bus ran.`
+          ? `Split equally among all ${plural(buses.length)} in reports, whether they ran or not.`
           : value.appliesTo === "type"
-            ? `Split among the ${covered.length} ${typeName} bus${covered.length === 1 ? "" : "es"} (and any added later), by the days each ran.`
+            ? `Split among the ${covered.length} ${typeName} bus${covered.length === 1 ? "" : "es"} (and any added later), equally.`
             : covered.length === 1
               ? `Counted against ${covered[0].registrationNumber} only.`
-              : `Split among these ${plural(covered.length)} by the days each ran.`}
+              : `Split equally among these ${plural(covered.length)}.`}
       </p>
       {wholeType ? (
         <p className="text-xs text-warn-ink">
@@ -480,7 +481,12 @@ export function CompanyCostsPage({
             <div className="grid grid-cols-2 gap-3">
               <label className={LABEL}>
                 Date
-                <input type="date" className={FIELD} value={spentOn} onChange={(event) => setSpentOn(event.target.value)} />
+                <input type="date" className={FIELD} value={spentOn}
+                  onChange={(event) => {
+                    setSpentOn(event.target.value);
+                    setFormError("");
+                  }}
+                />
               </label>
               <label className={LABEL}>
                 Amount ₹
@@ -530,6 +536,15 @@ export function CompanyCostsPage({
               <input className={FIELD} value={note} onChange={(event) => setNote(event.target.value)} />
             </label>
             <ErrorText message={formError} />
+            {formError.startsWith("This day is closed") ? (
+              <RecordLock
+                key={spentOn}
+                supabase={supabase}
+                organizationId={organizationId}
+                target={{ day: spentOn }}
+                role={org.role}
+              />
+            ) : null}
             <button type="button" className={PRIMARY} disabled={saving} onClick={saveCost}>
               {saving ? "Saving…" : editingId ? "Save changes" : "Save cost"}
             </button>

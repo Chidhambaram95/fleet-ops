@@ -174,6 +174,8 @@ export function LoansPanel({
   const [showAll, setShowAll] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  /** Which in-page "are you sure?" is showing: one key per button. */
+  const [confirming, setConfirming] = useState("");
 
   async function run(action: () => Promise<void>) {
     setSaving(true);
@@ -248,8 +250,28 @@ export function LoansPanel({
   }
 
   function markPaid(item: EmiMonth) {
-    if (!window.confirm(`Mark ${monthLabel(item.month)} EMI of ${formatInr(item.amountInr)} as paid and cleared today?`)) return;
+    setConfirming("");
     void submitEmi(emiDraft(item, "cleared", today));
+  }
+
+  /** An in-page "are you sure?" line with Yes and Cancel, in place of the browser's pop-up. */
+  function confirmLine(question: string, yes: string, onYes: () => void) {
+    return (
+      <div className="flex w-full flex-wrap items-center gap-2 text-sm">
+        <span className="text-muted">{question}</span>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onYes}
+          className="min-h-10 rounded-lg bg-ink px-4 font-semibold text-white disabled:opacity-50"
+        >
+          {yes}
+        </button>
+        <button type="button" className="min-h-10 px-2 font-semibold text-muted" onClick={() => setConfirming("")}>
+          Cancel
+        </button>
+      </div>
+    );
   }
 
   async function changeReminder(days: number) {
@@ -432,17 +454,21 @@ export function LoansPanel({
           Cancel
         </button>
         {emiForm.item.record ? (
-          <button
-            type="button"
-            className="h-12 px-3 text-sm font-semibold text-muted"
-            onClick={async () => {
-              if (!window.confirm("Set this month back to due? Its costs in Company costs are removed.")) return;
+          confirming === `reset:${emiForm.item.record.id}` ? (
+            confirmLine("Set this month back to due? Its costs in Company costs are removed.", "Yes, set back", async () => {
+              setConfirming("");
               const ok = await run(() => resetEmi(supabase, organizationId, emiForm.item.record!.id));
               if (ok) setEmiForm(null);
-            }}
-          >
-            Set back to due
-          </button>
+            })
+          ) : (
+            <button
+              type="button"
+              className="h-12 px-3 text-sm font-semibold text-muted"
+              onClick={() => setConfirming(`reset:${emiForm.item.record!.id}`)}
+            >
+              Set back to due
+            </button>
+          )
         ) : null}
       </div>
     </Card>
@@ -488,9 +514,17 @@ export function LoansPanel({
         {canEdit ? (
           <div className="flex flex-wrap gap-1">
             {item.status !== "cleared" ? (
-              <SmallButton tone="brand" onClick={() => markPaid(item)} disabled={saving}>
-                Mark paid
-              </SmallButton>
+              confirming === `paid:${item.loan.id}:${item.month}` ? (
+                confirmLine(
+                  `Mark ${monthLabel(item.month)} EMI of ${formatInr(item.amountInr)} as paid and cleared today?`,
+                  "Yes, mark paid",
+                  () => markPaid(item),
+                )
+              ) : (
+                <SmallButton tone="brand" onClick={() => setConfirming(`paid:${item.loan.id}:${item.month}`)} disabled={saving}>
+                  Mark paid
+                </SmallButton>
+              )
             ) : null}
             {item.status === "due" ? (
               <SmallButton onClick={() => setEmiForm(emiDraft(item, "missed", today))}>Missed</SmallButton>
@@ -634,14 +668,14 @@ export function LoansPanel({
                   >
                     Change loan
                   </SmallButton>
-                  <SmallButton
-                    onClick={() => {
-                      if (!window.confirm("Delete this loan and its EMI records? EMIs already paid stay in Company costs.")) return;
+                  {confirming === `delete:${loan.id}` ? (
+                    confirmLine("Delete this loan and its EMI records? EMIs already paid stay in Company costs.", "Yes, delete", () => {
+                      setConfirming("");
                       void run(() => deleteLoan(supabase, organizationId, loan.id));
-                    }}
-                  >
-                    Delete
-                  </SmallButton>
+                    })
+                  ) : (
+                    <SmallButton onClick={() => setConfirming(`delete:${loan.id}`)}>Delete</SmallButton>
+                  )}
                 </>
               ) : null}
             </div>
