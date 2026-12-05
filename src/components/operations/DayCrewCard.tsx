@@ -7,11 +7,11 @@ import { listDayCrew, setDayCrewRows } from "@data/crew/dayCrew";
 import { listCrewPeople } from "@data/crew/people";
 import {
   copyFromDay,
-  crewChange,
   dayCrewMap,
   DUTIES,
   JOB_LABELS,
   missingDuties,
+  otherDuties,
   peopleForDuty,
 } from "@domain/crew/dayCrew";
 import type { CrewJob } from "@domain/crew/types";
@@ -59,12 +59,12 @@ export function DayCrewCard({
   );
   const [saving, setSaving] = useState("");
   const [saveError, setSaveError] = useState("");
-  const [moveNote, setMoveNote] = useState("");
+  const [dutyNote, setDutyNote] = useState("");
 
   async function run(key: string, action: () => Promise<void>) {
     setSaving(key);
     setSaveError("");
-    setMoveNote("");
+    setDutyNote("");
     try {
       await action();
     } catch (actionError) {
@@ -107,9 +107,9 @@ export function DayCrewCard({
       ) : null}
       <ErrorText message={error} />
       <ErrorText message={saveError} />
-      {moveNote ? (
+      {dutyNote ? (
         <p role="status" className="rounded-lg bg-brand-soft px-3 py-2 text-sm font-semibold text-brand-dark">
-          {moveNote}
+          {dutyNote}
         </p>
       ) : null}
       {!loading && data.people.length === 0 ? (
@@ -147,19 +147,15 @@ export function DayCrewCard({
                     needed={missing.includes(duty)}
                     disabled={!canWrite || loading || Boolean(saving)}
                     onChange={(personId) => {
-                      const change = crewChange(data.today, bus.id, duty, personId);
+                      const elsewhere = otherDuties(data.today, bus.id, personId);
                       void run(`${bus.id}:${duty}`, async () => {
-                        await setDayCrewRows(supabase, organizationId, day, change.rows);
-                        setMoveNote(
-                          change.moved
-                            .map((move) => {
-                              const job = JOB_LABELS[move.duty].toLowerCase();
-                              const from = busLabel(move.busId);
-                              return move.personId
-                                ? `${personName(personId)} moved from ${from}. ${personName(move.personId)} is now its ${job}.`
-                                : `${personName(personId)} moved from ${from}, so its ${job} is empty now.`;
-                            })
-                            .join(" "),
+                        await setDayCrewRows(supabase, organizationId, day, [{ busId: bus.id, duty, personId }]);
+                        setDutyNote(
+                          elsewhere.length
+                            ? `${personName(personId)} is also ${elsewhere
+                                .map((item) => `${JOB_LABELS[item.duty].toLowerCase()} on ${busLabel(item.busId)}`)
+                                .join(" and ")} today.`
+                            : "",
                         );
                       });
                     }}

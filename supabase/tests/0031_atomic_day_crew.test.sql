@@ -58,7 +58,6 @@ do $$ declare n int; begin
 end $$;
 
 -- B2 calling it again with a different driver replaces the person; an empty person clears the job.
--- (Arul leaves TN 31 T 0001 first, because 0035 keeps each person on one bus a day.)
 do $$ declare who uuid; n int; begin
   perform public.set_day_crew('00000000-0000-0000-0000-00000000031a', public.today_ist(), jsonb_build_array(
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000310b01', 'duty', 'conductor', 'person_id', ''),

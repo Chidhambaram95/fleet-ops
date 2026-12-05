@@ -50,14 +50,10 @@ do $$ declare v uuid; begin
   perform public.set_day_crew('00000000-0000-0000-0000-00000000038a', public.today_ist() - 1, jsonb_build_array(
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b01', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f01'),
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b02', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f02')));
-  set constraints public.day_crew_one_bus immediate;
-  set constraints public.day_crew_one_bus deferred;
 
   perform public.set_day_crew('00000000-0000-0000-0000-00000000038a', public.today_ist() - 1, jsonb_build_array(
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b01', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f02'),
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b02', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f01')));
-  set constraints public.day_crew_one_bus immediate;
-  set constraints public.day_crew_one_bus deferred;
   select person_id into v from public.day_crew
   where bus_id = '00000000-0000-0000-0000-000000380b01' and day = public.today_ist() - 1 and duty = 'conductor';
   if v <> '00000000-0000-0000-0000-000000380f02' then raise exception 'FAIL W1 bus 1 has %, expected Ravi', v; end if;
@@ -66,28 +62,14 @@ do $$ declare v uuid; begin
   perform public.set_day_crew('00000000-0000-0000-0000-00000000038a', public.today_ist() - 1, jsonb_build_array(
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b02', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f02'),
     jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b01', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f01')));
-  set constraints public.day_crew_one_bus immediate;
-  set constraints public.day_crew_one_bus deferred;
   select person_id into v from public.day_crew
   where bus_id = '00000000-0000-0000-0000-000000380b01' and day = public.today_ist() - 1 and duty = 'conductor';
   if v <> '00000000-0000-0000-0000-000000380f01' then raise exception 'FAIL W1 bus 1 has %, expected Arul', v; end if;
   raise notice 'PASS W1 swapping two conductors works in either order';
 end $$;
 
--- W2 a save that leaves someone on two buses is still refused.
-do $$ begin
-  begin
-    perform public.set_day_crew('00000000-0000-0000-0000-00000000038a', public.today_ist() - 1, jsonb_build_array(
-      jsonb_build_object('bus_id', '00000000-0000-0000-0000-000000380b02', 'duty', 'conductor', 'person_id', '00000000-0000-0000-0000-000000380f01')));
-    set constraints public.day_crew_one_bus immediate;
-    raise exception 'FAIL W2 Arul saved on two buses';
-  exception when raise_exception then
-    if sqlerrm like 'FAIL%' then raise; end if;
-    if sqlerrm <> 'That person is already on another bus today.' then raise exception 'FAIL W2 message: %', sqlerrm; end if;
-  end;
-  set constraints public.day_crew_one_bus deferred;
-  raise notice 'PASS W2 one person on two buses is refused';
-end $$;
+-- W2 (a save that leaves someone on two buses is refused) was dropped in 0039:
+-- crew may work two buses. See 0039_crew_two_buses.test.sql.
 
 -- C1 an Omni-only manager cannot close a day and sees no blockers.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000038d1');

@@ -38,7 +38,8 @@ export function missingDuties(crew: DayCrewMap, busId: string): CrewJob[] {
 
 /**
  * Yesterday's crew for the slots still empty today, skipping anyone who has
- * left or is already on duty today (a person works one bus a day).
+ * left. A person may work more than one bus a day, so someone already on duty
+ * today is still copied to the slots they had yesterday.
  */
 export function copyFromDay(
   previous: DayCrewMap,
@@ -47,21 +48,13 @@ export function copyFromDay(
   people: readonly CrewPerson[],
 ): { busId: string; duty: CrewJob; personId: string }[] {
   const active = new Set(people.filter((person) => person.active).map((person) => person.id));
-  const taken = new Set<string>();
-  for (const onBus of today.values()) {
-    for (const duty of DUTIES) {
-      const id = onBus[duty];
-      if (id) taken.add(id);
-    }
-  }
   const fills: { busId: string; duty: CrewJob; personId: string }[] = [];
   for (const busId of busIds) {
     const before = previous.get(busId) ?? {};
     const now = today.get(busId) ?? {};
     for (const duty of DUTIES) {
       const personId = before[duty];
-      if (!personId || now[duty] || !active.has(personId) || taken.has(personId)) continue;
-      taken.add(personId);
+      if (!personId || now[duty] || !active.has(personId)) continue;
       fills.push({ busId, duty, personId });
     }
   }
@@ -72,31 +65,24 @@ export function copyFromDay(
 export type CrewSlotChange = { busId: string; duty: CrewJob; personId: string };
 
 /**
- * The rows to save when someone is picked for a job. A person works one bus a
- * day, so if they are already on another bus they move: when they did the same
- * job there, the person they replace here takes their place (a swap);
- * otherwise their old job is left empty. `moved` names the bus they left.
+ * The other buses a person is on today, and in which job. Picking someone for
+ * a job never changes another bus: a person may work more than one bus a day.
+ * The Day book uses this to tell the manager, so a slip is easy to spot.
  */
-export function crewChange(
+export function otherDuties(
   today: DayCrewMap,
   busId: string,
-  duty: CrewJob,
   personId: string,
-): { rows: CrewSlotChange[]; moved: { busId: string; duty: CrewJob; personId: string }[] } {
-  const rows: CrewSlotChange[] = [{ busId, duty, personId }];
-  const moved: { busId: string; duty: CrewJob; personId: string }[] = [];
-  if (!personId) return { rows, moved };
-  const replaced = today.get(busId)?.[duty] ?? "";
+): { busId: string; duty: CrewJob }[] {
+  if (!personId) return [];
+  const found: { busId: string; duty: CrewJob }[] = [];
   for (const [otherBus, onBus] of today) {
     if (otherBus === busId) continue;
-    for (const otherDuty of DUTIES) {
-      if (onBus[otherDuty] !== personId) continue;
-      const takesOver = otherDuty === duty ? replaced : "";
-      rows.push({ busId: otherBus, duty: otherDuty, personId: takesOver });
-      moved.push({ busId: otherBus, duty: otherDuty, personId: takesOver });
+    for (const duty of DUTIES) {
+      if (onBus[duty] === personId) found.push({ busId: otherBus, duty });
     }
   }
-  return { rows, moved };
+  return found;
 }
 
 /** People to offer for a job: those hired for it first, then the rest of the Town crew. */

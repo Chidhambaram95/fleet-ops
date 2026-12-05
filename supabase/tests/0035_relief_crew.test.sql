@@ -84,25 +84,8 @@ do $$ declare n int; begin
   end;
   raise notice 'PASS R4 Town crew only';
 
-  -- R5 nobody works two buses on one day: not as relief, not as a starter.
-  begin
-    insert into public.day_crew (organization_id, day, bus_id, duty, person_id)
-    values ('00000000-0000-0000-0000-00000000035a', public.today_ist(), '00000000-0000-0000-0000-000000350b02', 'conductor', '00000000-0000-0000-0000-000000350f03');
-    set constraints public.day_crew_one_bus immediate;
-    raise exception 'FAIL R5 relief put on a second bus';
-  exception when raise_exception then
-    if sqlerrm like 'FAIL%' then raise; end if;
-  end;
-  begin
-    insert into public.day_crew (organization_id, day, bus_id, duty, person_id)
-    values ('00000000-0000-0000-0000-00000000035a', public.today_ist(), '00000000-0000-0000-0000-000000350b02', 'driver', '00000000-0000-0000-0000-000000350f01');
-    set constraints public.day_crew_one_bus immediate;
-    raise exception 'FAIL R5 driver put on a second bus';
-  exception when raise_exception then
-    if sqlerrm like 'FAIL%' then raise; end if;
-  end;
-  set constraints public.day_crew_one_bus deferred;
-  raise notice 'PASS R5 one bus per person per day';
+  -- R5 (one bus per person per day) was dropped in 0039: crew may work two buses.
+  -- See 0039_crew_two_buses.test.sql.
 
   -- R6 tomorrow is refused.
   begin
