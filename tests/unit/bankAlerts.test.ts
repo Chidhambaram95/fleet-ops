@@ -8,7 +8,7 @@ import type { AlertMail, AlertSettings, ParsedAlert } from "@domain/bank/types";
 const settings: AlertSettings = {
   ownAccounts: ["1111"],
   cardAccounts: { "2222": "1111" },
-  intercityPayers: ["INDORAILBUS"],
+  intercityPayers: ["SAMPLE PAYER"],
 };
 
 const KVB = "KVB-no.reply@kvb.bank.in";
@@ -28,9 +28,9 @@ function alertOf(outcome: ReturnType<typeof readAlertMail>): ParsedAlert {
 
 describe("amounts", () => {
   it("reads Indian and odd comma groupings to paise", () => {
-    expect(paise("4,81,971.98")).toBe(48197198);
-    expect(paise("4,81971.98")).toBe(48197198);
-    expect(paise("75000.00")).toBe(7500000);
+    expect(paise("1,02,000.50")).toBe(10200050);
+    expect(paise("1,02000.50")).toBe(10200050);
+    expect(paise("12500.00")).toBe(1250000);
   });
 });
 
@@ -256,10 +256,10 @@ describe("HDFC mails", () => {
   it("keeps an IntrCity payout and drops other credits", () => {
     const body = (payer: string) =>
       `You have received a credit in your HDFC Bank account. Details of the transaction: Amount received: INR 1,46,844.00 Account: XX4444 Date: 16-DEC-2026 Reference Details: NEFT Cr-ICIC0000001-${payer}-Sample Travels-INXXXXXXXXXX0001 Available Balance: INR 6,66,597.23 For real-time`;
-    const alert = alertOf(readAlertMail(mail(HDFC, "New Deposit Alert", body("INDORAILBUS TRAVEL PRIVATE LIMITED")), settings));
+    const alert = alertOf(readAlertMail(mail(HDFC, "New Deposit Alert", body("SAMPLE PAYER TRAVEL PRIVATE LIMITED")), settings));
     expect(alert).toMatchObject({
       kind: "credit",
-      counterparty: "INDORAILBUS TRAVEL PRIVATE LIMITED",
+      counterparty: "SAMPLE PAYER TRAVEL PRIVATE LIMITED",
       reference: "INXXXXXXXXXX0001",
       amountPaise: 14684400,
     });

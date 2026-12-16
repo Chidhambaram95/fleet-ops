@@ -52,6 +52,9 @@ export function companyLinks(role: UserRole | null, companyArea: boolean): NavLi
     links.push({ href: "/history", label: "Change history", hint: "Who changed which money record, and why", icon: "history", group: "company", settings: true });
   }
   if (role === "admin") {
+    if (companyArea) {
+      links.push({ href: "/company/bank", label: "Bank alerts", hint: "Tag spends read from the bank's alert mails", icon: "bank", group: "company", settings: true });
+    }
     links.push(
       { href: "/settings/team", label: "Team & logins", hint: "Add people, set passwords and roles", icon: "team", group: "company", settings: true },
       { href: "/settings/company", label: "Company settings", hint: "Name, WhatsApp number and bus types", icon: "settings", group: "company", settings: true },

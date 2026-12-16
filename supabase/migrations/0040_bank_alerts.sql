@@ -114,11 +114,12 @@ create table if not exists public.bank_transactions (
   bus_id uuid references public.buses (id) on delete set null,
   category text check (category in (
     'accident_repair', 'workshop', 'tyre_retread', 'new_purchase',
-    'manager_salary', 'auditor', 'office', 'loan_emi', 'other'
+    'manager_salary', 'auditor', 'office', 'loan_emi', 'insurance', 'permit_tax',
+    'bank_fees', 'other'
   )),
   crew_person_id uuid references public.crew_people (id) on delete set null,
   note text not null default '',
-  reviewed_by uuid references auth.users (id),
+  reviewed_by uuid references auth.users (id) on delete set null,
   reviewed_at timestamptz,
   created_at timestamptz not null default now(),
 
@@ -151,7 +152,8 @@ create table if not exists public.bank_payee_rules (
   bus_id uuid references public.buses (id) on delete cascade,
   category text check (category in (
     'accident_repair', 'workshop', 'tyre_retread', 'new_purchase',
-    'manager_salary', 'auditor', 'office', 'loan_emi', 'other'
+    'manager_salary', 'auditor', 'office', 'loan_emi', 'insurance', 'permit_tax',
+    'bank_fees', 'other'
   )),
   crew_person_id uuid references public.crew_people (id) on delete cascade,
   created_at timestamptz not null default now(),
