@@ -162,9 +162,14 @@ export async function listPayeeRules(client: SupabaseClient, organizationId: str
 export async function listCrewLoginBuses(client: SupabaseClient, organizationId: string): Promise<Record<string, string | null>> {
   const [people, members] = await Promise.all([
     client.from("crew_people").select("id, user_id").eq("organization_id", organizationId).not("user_id", "is", null),
-    client.from("organization_members").select("user_id, bus_id").eq("organization_id", organizationId).eq("role", "crew"),
+    client
+      .from("crew_assignments")
+      .select("user_id, bus_id, created_at")
+      .eq("organization_id", organizationId)
+      .order("created_at", { ascending: true }),
   ]);
   if (people.error || members.error) return {};
+  // The newest assignment wins when a login has had more than one bus.
   const busOfLogin = new Map(((members.data ?? []) as Row[]).map((row) => [str(row.user_id), strOrNull(row.bus_id)]));
   const result: Record<string, string | null> = {};
   for (const row of (people.data ?? []) as Row[]) result[str(row.id)] = busOfLogin.get(str(row.user_id)) ?? null;
