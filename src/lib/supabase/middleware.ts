@@ -16,7 +16,9 @@ function isPublicPath(pathname: string) {
     pathname === "/forgot-password" ||
     pathname === "/reset-password" ||
     pathname.startsWith("/invite/") ||
-    pathname.startsWith("/api/health")
+    pathname.startsWith("/api/health") ||
+    // The Gmail feed has no login; its route checks the company's feed key.
+    pathname === "/api/bank/ingest"
   );
 }
 

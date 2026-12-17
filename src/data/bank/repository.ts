@@ -130,7 +130,11 @@ export async function listSavedForImport(
   organizationId: string,
 ): Promise<{ saved: SavedTransaction[]; savedUnreadable: string[] }> {
   const [rows, unreadable] = await Promise.all([
-    client.from("bank_transactions").select("id, mail_id, reference, counterparty").eq("organization_id", organizationId).limit(20000),
+    client
+      .from("bank_transactions")
+      .select("id, mail_id, reference, counterparty, source, account_ref, amount_paise, occurred_at")
+      .eq("organization_id", organizationId)
+      .limit(20000),
     client.from("bank_unreadable_mails").select("mail_id").eq("organization_id", organizationId).limit(20000),
   ]);
   throwIfError(rows.error);
@@ -141,6 +145,10 @@ export async function listSavedForImport(
       mailId: str(row.mail_id),
       reference: str(row.reference),
       counterparty: str(row.counterparty),
+      source: str(row.source),
+      accountRef: str(row.account_ref),
+      amountPaise: num(row.amount_paise),
+      occurredAt: str(row.occurred_at),
     })),
     savedUnreadable: ((unreadable.data ?? []) as Row[]).map((row) => str(row.mail_id)),
   };

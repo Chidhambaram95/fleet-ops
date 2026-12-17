@@ -11,18 +11,19 @@ create function pg_temp.act_as(p_user uuid) returns void language sql as $$
          set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
 $$;
 
--- P1 anon can run get_invite and nothing else in public.
+-- P1 anon can run get_invite, and the two bank feed functions (0041) that
+-- need a company's feed key, and nothing else in public.
 do $$ declare v text; begin
   select string_agg(p.oid::regprocedure::text, ', ' order by p.proname) into v
   from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind = 'f'
     and has_function_privilege('anon', p.oid, 'execute')
-    and p.proname <> 'get_invite';
+    and p.proname not in ('get_invite', 'bank_feed_context', 'bank_feed_save');
   if v is not null then raise exception 'FAIL P1 anon can run: %', v; end if;
   if not has_function_privilege('anon', 'public.get_invite(text)', 'execute') then
     raise exception 'FAIL P1 anon cannot run get_invite';
   end if;
-  raise notice 'PASS P1 anon can run get_invite only';
+  raise notice 'PASS P1 anon can run get_invite and the bank feed functions only';
 end $$;
 
 -- P2 internal helpers and trigger functions cannot be called by signed-in users.
