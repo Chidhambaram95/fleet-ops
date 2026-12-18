@@ -61,6 +61,11 @@ export type AlertMail = {
   body: string;
   /** When Gmail received it (ISO). */
   receivedAt: string;
+  /**
+   * The Gmail feed couldn't confirm the bank's signature on this mail. It is
+   * listed for a person to check in Gmail and never read as a transaction.
+   */
+  unverified?: boolean;
 };
 
 export type ParseOutcome =

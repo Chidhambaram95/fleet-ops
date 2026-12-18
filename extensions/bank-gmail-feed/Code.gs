@@ -5,7 +5,10 @@
  * Every 15 minutes it finds new alert mails from the banks below and posts
  * them to Fleetops with the company's feed key. It only reads mail: it adds no
  * labels, deletes nothing and sends nothing. OTP and login mails are never
- * sent. Fleetops reads each mail, keeps only the transaction details and
+ * sent. A mail is sent in full only when Gmail confirms the bank's own
+ * signature (DKIM) on it; any other mail claiming a bank sender is sent as
+ * sender, subject and time only, so Fleetops lists it for a person to check
+ * in Gmail and never reads it as a transaction. Fleetops reads each mail, keeps only the transaction details and
  * throws the mail text away.
  *
  * Settings (Project Settings > Script Properties), never in this code:
@@ -54,6 +57,32 @@ function readFromSeconds(startDate, cursorSeconds) {
   if (isNaN(start)) throw new Error('START_DATE must look like 2026-12-01.');
   if (!cursorSeconds) return start;
   return Math.max(start, cursorSeconds - OVERLAP_SECONDS);
+}
+
+/**
+ * True when Gmail's Authentication-Results header shows a passing DKIM
+ * signature from the sender's own domain (or a subdomain of it), or a passing
+ * DMARC check for that domain. A forged "From" can't pass either.
+ */
+function isSignedBySender(authResults, from) {
+  var domain = senderAddress(from).split('@')[1] || '';
+  if (!domain || !authResults) return false;
+  var text = String(authResults).toLowerCase();
+  var ownDomain = function (signer) {
+    return signer === domain || signer.slice(-(domain.length + 1)) === '.' + domain;
+  };
+  var dkim = /dkim=pass[^;]*?header\.(?:i=[^@\s;]*@|d=)([a-z0-9.-]+)/g;
+  var match;
+  while ((match = dkim.exec(text))) {
+    if (ownDomain(match[1])) return true;
+  }
+  var dmarc = /dmarc=pass[^;]*?header\.from=([a-z0-9.-]+)/.exec(text);
+  return Boolean(dmarc && ownDomain(dmarc[1]));
+}
+
+/** What is posted for a mail whose bank signature didn't check out: no body. */
+function unverifiedPayload(id, from, subject, date) {
+  return { id: id, from: from, subject: subject, date: date.toISOString(), body: '', unverified: true };
 }
 
 /** What is posted for one mail: only what Fleetops needs to read it. */
@@ -112,6 +141,10 @@ function mailsBetween_(afterSeconds, beforeSeconds) {
         if (SENDERS.indexOf(senderAddress(message.getFrom())) < 0) return;
         var body = message.getPlainBody();
         if (isOtpOrLogin(message.getSubject(), body)) return;
+        if (!isSignedBySender(message.getHeader('Authentication-Results'), message.getFrom())) {
+          mails.push(unverifiedPayload(message.getId(), message.getFrom(), message.getSubject(), message.getDate()));
+          return;
+        }
         mails.push(mailPayload(message.getId(), message.getFrom(), message.getSubject(), message.getDate(), body));
       });
     });
@@ -174,5 +207,5 @@ function stop() {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { SENDERS: SENDERS, buildQuery: buildQuery, senderAddress: senderAddress, isOtpOrLogin: isOtpOrLogin, readFromSeconds: readFromSeconds, mailPayload: mailPayload, chunks: chunks };
+  module.exports = { SENDERS: SENDERS, buildQuery: buildQuery, senderAddress: senderAddress, isOtpOrLogin: isOtpOrLogin, isSignedBySender: isSignedBySender, unverifiedPayload: unverifiedPayload, readFromSeconds: readFromSeconds, mailPayload: mailPayload, chunks: chunks };
 }

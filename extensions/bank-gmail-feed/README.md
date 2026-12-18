@@ -4,7 +4,11 @@ A Google Apps Script that sends a company's bank alert mails (KVB, HDFC,
 HPCL DriveTrack) to Fleetops every 15 minutes. It runs inside the Gmail account
 that receives the alerts, so no outside service sees the mails, and it is free.
 
-It only reads mail. It never sends OTP or login mails. Fleetops keeps only the
+It only reads mail. It never sends OTP or login mails. A mail is sent in full
+only when Gmail confirms the bank's own signature (DKIM) on it. A mail that
+claims a bank sender but fails that check is sent as sender, subject and time
+only; Fleetops lists it under "Bank mails that couldn't be read" for someone to
+check in Gmail, and never reads it as a transaction. Fleetops keeps only the
 transaction details (amount, last four digits, payee, reference) and throws the
 mail text away.
 

@@ -44,7 +44,16 @@ export function readFeedRequest(body: unknown): FeedRequest | { error: string } 
     if (body.length > FEED_LIMITS.bodyChars) return { error: "A mail is too long." };
     if (ids.has(mailId)) continue;
     ids.add(mailId);
-    mails.push({ mailId, from, subject: text("subject").slice(0, 500), body, receivedAt });
+    const unverified = row.unverified === true;
+    mails.push({
+      mailId,
+      from,
+      subject: text("subject").slice(0, 500),
+      // An unverified mail's text is never read, so it isn't kept even in memory.
+      body: unverified ? "" : body,
+      receivedAt,
+      ...(unverified ? { unverified: true } : {}),
+    });
   }
   return { mails };
 }

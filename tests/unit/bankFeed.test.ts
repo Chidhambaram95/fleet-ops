@@ -225,6 +225,8 @@ describe("Gmail script rules", () => {
     buildQuery: (a: number, b: number) => string;
     senderAddress: (from: string) => string;
     isOtpOrLogin: (subject: string, body: string) => boolean;
+    isSignedBySender: (authResults: string | null, from: string) => boolean;
+    unverifiedPayload: (id: string, from: string, subject: string, date: Date) => Record<string, unknown>;
     readFromSeconds: (start: string, cursor: number) => number;
     mailPayload: (id: string, from: string, subject: string, date: Date, body: string) => Record<string, string>;
     chunks: <T>(list: T[], size: number) => T[][];
@@ -241,6 +243,33 @@ describe("Gmail script rules", () => {
     expect(gs.isOtpOrLogin("Alert", "Your OTP is 123456")).toBe(true);
     expect(gs.isOtpOrLogin("Alert", "Use this one-time password")).toBe(true);
     expect(gs.isOtpOrLogin("Transaction Alert", "A/c X1111 Debited INR 10.00")).toBe(false);
+  });
+
+  it("trusts a mail only when the bank's own domain signed it", () => {
+    // Shapes follow Gmail's Authentication-Results header; values made up.
+    const kvb = "mx.google.com; dkim=pass header.i=@mail1.kvb.bank.in header.s=default header.b=AbC; spf=pass smtp.mailfrom=x@kvb.bank.in; dmarc=pass (p=REJECT) header.from=kvb.bank.in";
+    const hpcl = "mx.google.com; dkim=pass header.i=@drivetrackplus.com header.s=k1 header.b=x; dkim=pass header.i=@mailer.example header.s=tr header.b=y; spf=pass";
+    expect(gs.isSignedBySender(kvb, "KVB-no.reply@kvb.bank.in")).toBe(true);
+    expect(gs.isSignedBySender(hpcl, "report@drivetrackplus.com")).toBe(true);
+    expect(gs.isSignedBySender("mx.google.com; dkim=pass header.d=hdfcbank.bank.in", "HDFC <alerts@hdfcbank.bank.in>")).toBe(true);
+    // Forged From: signed by the sender's own domain, not the bank's.
+    expect(gs.isSignedBySender("mx.google.com; dkim=pass header.i=@scam.example; spf=pass; dmarc=fail header.from=kvb.bank.in", "KVB-no.reply@kvb.bank.in")).toBe(false);
+    // Look-alike domains don't count.
+    expect(gs.isSignedBySender("mx.google.com; dkim=pass header.i=@evilkvb.bank.in", "KVB-no.reply@kvb.bank.in")).toBe(false);
+    expect(gs.isSignedBySender("mx.google.com; dkim=pass header.i=@kvb.bank.in.scam.example", "KVB-no.reply@kvb.bank.in")).toBe(false);
+    expect(gs.isSignedBySender("mx.google.com; dkim=fail header.i=@kvb.bank.in", "KVB-no.reply@kvb.bank.in")).toBe(false);
+    expect(gs.isSignedBySender(null, "KVB-no.reply@kvb.bank.in")).toBe(false);
+  });
+
+  it("sends an unverified mail as sender, subject and time only, and Fleetops lists it", () => {
+    const payload = gs.unverifiedPayload("u1", KVB, "Transaction Alert", new Date("2026-12-09T13:12:00Z"));
+    expect(payload).toEqual({ id: "u1", from: KVB, subject: "Transaction Alert", date: "2026-12-09T13:12:00.000Z", body: "", unverified: true });
+    const request = readFeedRequest({ mails: [payload, { ...payload, id: "u2", body: debit("x").body }] });
+    if (!("mails" in request)) throw new Error("refused");
+    expect(request.mails[1].body).toBe("");
+    const plan = planFeed(request.mails, context());
+    expect(plan.inserts).toHaveLength(0);
+    expect(plan.unreadable.map((row) => row.mailId)).toEqual(["u1", "u2"]);
   });
 
   it("reads the sender address", () => {

@@ -192,7 +192,7 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
 
           {openUnreadable.length ? (
             <Card title="Bank mails that couldn't be read">
-              <p className="text-sm text-muted">Open these in Gmail. They may be a transaction in a new wording.</p>
+              <p className="text-sm text-muted">Open these in Gmail. They may be a transaction in a new wording, or a mail whose bank signature couldn&apos;t be confirmed (check it isn&apos;t fake).</p>
               {openUnreadable.map((mail) => (
                 <div key={mail.id} className="flex items-center justify-between gap-3 border-t border-line py-2 text-sm">
                   <span className="min-w-0 truncate">
