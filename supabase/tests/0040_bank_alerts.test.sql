@@ -109,11 +109,9 @@ do $$ begin
     raise exception 'FAIL S2 a tagged row needs a tag';
   exception when check_violation then null;
   end;
-  begin
-    update public.bank_transactions set status = 'tagged', tag = 'bus' where id = '00000000-0000-0000-0000-0000000401a2';
-    raise exception 'FAIL S2 a bus spend needs its bus';
-  exception when check_violation then null;
-  end;
+  -- Since 0043 the bus is optional on every spend.
+  update public.bank_transactions set status = 'tagged', tag = 'bus' where id = '00000000-0000-0000-0000-0000000401a2';
+  update public.bank_transactions set status = 'new', tag = null where id = '00000000-0000-0000-0000-0000000401a2';
   begin
     update public.bank_transactions set status = 'tagged', tag = 'bus', bus_id = '00000000-0000-0000-0000-000000040b09'
     where id = '00000000-0000-0000-0000-0000000401a2';

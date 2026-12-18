@@ -103,9 +103,10 @@ export function feedSaveArgs(key: string, plan: FeedPlan) {
       suggested_crew_person_id: row.suggestedCrewPersonId,
       suggested_bus_id: row.suggestedBusId,
       tag: row.tag,
-      bus_id: row.busId,
+      bus_ids: row.busIds,
       category: row.category,
       crew_person_id: row.crewPersonId,
+      description: row.description,
     })),
     p_payee_updates: plan.payeeUpdates.map((update) => ({
       id: update.id,
@@ -155,7 +156,7 @@ export function feedContextFrom(raw: unknown): (ImportContext & { readFrom: stri
     rules: list(data.rules).map((row) => ({
       payeeKey: text(row.payeeKey),
       tag: text(row.tag) as ImportContext["rules"][number]["tag"],
-      busId: textOrNull(row.busId),
+      busIds: Array.isArray(row.busIds) ? row.busIds.filter((id): id is string => typeof id === "string") : [],
       category: textOrNull(row.category),
       crewPersonId: textOrNull(row.crewPersonId),
     })),

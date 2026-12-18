@@ -7,6 +7,7 @@ import {
   listCrewLoginBuses,
   listPayeeRules,
   listSavedForImport,
+  listTagUsage,
   listUnreadableMails,
   reviewBankTransaction,
   saveImport,
@@ -16,10 +17,10 @@ import {
 } from "@data/bank/repository";
 import { listCrewPeople, listDayCrewBetween } from "@data/crew/people";
 import { createSupabaseOperationsRepository } from "@data/operations/supabaseRepository";
-import { BANK_TAGS, planImport, readPastedMails, type BankTag, type ImportPlan } from "@domain/bank/importPlan";
-import { balanceGaps } from "@domain/bank/match";
+import { bankTypeLabel, bankTypeOf, bankTypesFor } from "@domain/bank/catalog";
+import { planImport, readPastedMails, type ImportPlan, type PayeeRule } from "@domain/bank/importPlan";
+import { balanceGaps, type ChainGap } from "@domain/bank/match";
 import { FeedCard } from "./FeedCard";
-import { COMPANY_EXPENSE_CATEGORIES } from "@domain/money/catalog";
 import { endOfMonth, firstOfMonth, shiftDate, todayInIst } from "@domain/platform/dates";
 import { useSession } from "@/components/billing/OrgContext";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
@@ -58,8 +59,7 @@ const istTime = (iso: string) =>
   }).format(new Date(iso));
 
 const SOURCE_LABEL = { kvb: "KVB", hdfc: "HDFC", hpcl: "HPCL card" } as const;
-const tagLabel = (tag: BankTag | null) => BANK_TAGS.find((item) => item.id === tag)?.label ?? "Not tagged";
-const categoryLabel = (id: string | null) => COMPANY_EXPENSE_CATEGORIES.find((item) => item.id === id)?.label ?? "";
+type Usage = Awaited<ReturnType<typeof listTagUsage>>;
 
 type Filter = "new" | "tagged" | "ignored" | "all" | "in" | "out";
 type Named = { id: string; name: string };
@@ -73,14 +73,16 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
 
   const { data, loading, error, reload } = useLoaded(
     async () => {
-      const [settings, transactions, unreadable, crew, buses] = await Promise.all([
+      const [settings, transactions, unreadable, crew, buses, rules, usage] = await Promise.all([
         getBankSettings(supabase, organizationId),
         listBankTransactions(supabase, organizationId, range),
         listUnreadableMails(supabase, organizationId),
         listCrewPeople(supabase, organizationId),
         createSupabaseOperationsRepository(supabase).listBuses(organizationId),
+        listPayeeRules(supabase, organizationId),
+        listTagUsage(supabase, organizationId),
       ]);
-      return { settings, transactions, unreadable, crew, buses };
+      return { settings, transactions, unreadable, crew, buses, rules, usage };
     },
     null,
     `${organizationId}:${month}`,
@@ -99,7 +101,9 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
   };
   const out = transactions.filter((row) => row.direction === "debit").reduce((sum, row) => sum + row.amountPaise, 0);
   const into = transactions.filter((row) => row.direction === "credit").reduce((sum, row) => sum + row.amountPaise, 0);
-  const gaps = balanceGaps(transactions);
+  // HDFC rows are only the transfers and payouts the reader keeps (its other
+  // spends are left out on purpose), so only the other accounts can be chained.
+  const gaps = balanceGaps(transactions.filter((row) => row.source !== "hdfc"));
   const shown =
     filter === "all"
       ? transactions
@@ -162,19 +166,7 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
             />
           </div>
 
-          {gaps.length ? (
-            <Card title="Balances that don't add up">
-              <p className="text-sm text-muted">
-                A mail may be missing before these, or the bank took a charge with no mail.
-              </p>
-              {gaps.map((gap) => (
-                <p key={`${gap.accountRef}:${gap.at}`} className="text-sm">
-                  Account ending {gap.accountRef}, {istTime(gap.at)}: expected {rupees(gap.expectedPaise)}, the bank showed{" "}
-                  {rupees(gap.shownPaise)} ({rupees(gap.shownPaise - gap.expectedPaise)}).
-                </p>
-              ))}
-            </Card>
-          ) : null}
+          {gaps.length ? <BalanceGaps gaps={gaps} /> : null}
 
           <Tabs
             value={filter}
@@ -198,6 +190,8 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
                   crew={crew}
                   buses={buses}
                   nameOf={nameOf}
+                  rules={data.rules}
+                  usage={data.usage}
                   onSave={async (input, remember) => {
                     await reviewBankTransaction(supabase, organizationId, row, input, remember, session.userId);
                     reload();
@@ -366,12 +360,94 @@ function ImportCard({
   );
 }
 
+
+/**
+ * Balance gaps, one line per account. The list behind each line opens on
+ * "Show", so a month with many gaps doesn't push the transactions down.
+ */
+function BalanceGaps({ gaps }: { gaps: ChainGap[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const accounts = [...new Set(gaps.map((gap) => gap.accountRef))];
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-sm">
+      {accounts.map((account) => {
+        const list = gaps.filter((gap) => gap.accountRef === account);
+        const total = list.reduce((sum, gap) => sum + Math.abs(gap.shownPaise - gap.expectedPaise), 0);
+        return (
+          <div key={account} className="flex flex-col gap-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                <strong>Account …{account}:</strong> {list.length} balance gap{list.length === 1 ? "" : "s"},{" "}
+                {rupees(total)} moved with no mail.
+              </span>
+              <button
+                type="button"
+                className="text-sm font-semibold text-brand"
+                aria-expanded={open === account}
+                onClick={() => setOpen(open === account ? null : account)}
+              >
+                {open === account ? "Hide" : "Show"}
+              </button>
+            </div>
+            {open === account ? (
+              <ul className="flex flex-col gap-1 border-t border-line pt-2 text-muted">
+                {list.map((gap) => {
+                  const difference = gap.shownPaise - gap.expectedPaise;
+                  return (
+                    <li key={gap.at}>
+                      Before {istTime(gap.at)}: {rupees(Math.abs(difference))} {difference < 0 ? "went out" : "came in"} with no
+                      mail.
+                    </li>
+                  );
+                })}
+                <li className="text-xs">
+                  Often a UPI payment or cash withdrawal the bank alerts by SMS only. The bank statement shows what it was.
+                </li>
+              </ul>
+            ) : null}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** Why a transaction came with a suggestion, in words. Empty when there is none. */
+function suggestionReason(row: BankTransaction, rules: PayeeRule[], crewName: string, busName: string): string {
+  if (row.status !== "new") return "";
+  if (row.tag) {
+    const label = bankTypeLabel(row.tag, row.category);
+    if (row.payeeKey && rules.some((rule) => rule.payeeKey === row.payeeKey)) {
+      return `${label}: you tagged this payee that way before.`;
+    }
+    if (row.kind === "fuel_recharge") return `${label}: a top-up of the fuel card wallet.`;
+    if (row.kind === "transfer_out") return `${label}: money sent to another account of the company.`;
+    if (row.source === "hdfc" && row.direction === "credit") return `${label}: paid in by an IntrCity payer.`;
+    return label;
+  }
+  if (crewName) {
+    return `Crew pay: the name matches ${crewName}${busName ? `, who worked on ${busName} around this day` : ""}.`;
+  }
+  return "";
+}
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="text-sm text-ink">{children}</dd>
+    </div>
+  );
+}
+
 function TransactionCard({
   row,
   reviewer,
   crew,
   buses,
   nameOf,
+  rules,
+  usage,
   onSave,
 }: {
   row: BankTransaction;
@@ -379,37 +455,43 @@ function TransactionCard({
   crew: Named[];
   buses: Named[];
   nameOf: (list: Named[], id: string | null) => string;
+  rules: PayeeRule[];
+  usage: Usage;
   onSave: (input: ReviewInput, remember: boolean) => Promise<void>;
 }) {
+  const [showDetails, setShowDetails] = useState(false);
   const [open, setOpen] = useState(false);
-  const [tag, setTag] = useState<BankTag | "">(row.tag ?? (row.suggestedCrewPersonId ? "salary" : ""));
-  const [busId, setBusId] = useState(row.busId ?? row.suggestedBusId ?? "");
-  const [category, setCategory] = useState(row.category ?? "");
+  const [typeId, setTypeId] = useState(bankTypeOf(row.tag, row.category)?.id ?? (row.suggestedCrewPersonId ? "salary" : ""));
+  const [option, setOption] = useState(row.category ?? "");
+  const [busIds, setBusIds] = useState<string[]>(
+    row.busIds.length ? row.busIds : row.suggestedBusId ? [row.suggestedBusId] : [],
+  );
   const [personId, setPersonId] = useState(row.crewPersonId ?? row.suggestedCrewPersonId ?? "");
   const [note, setNote] = useState(row.note);
   const [remember, setRemember] = useState(row.channel === "card");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
 
-  const needsBus = tag === "bus";
-  const needsPerson = tag === "salary";
-  const ready = tag !== "" && (!needsBus || busId) && (!needsPerson || personId);
+  const types = bankTypesFor(row.direction, usage);
+  const type = types.find((item) => item.id === typeId);
+  const chosenOption = type?.options?.find((item) => item.category === option) ?? type?.options?.[0];
+  const ready = Boolean(type) && (!type?.needsPerson || personId);
 
   const submit = async (status: ReviewInput["status"]) => {
     setBusy(true);
     setFailure("");
     try {
-      const tagged = status === "tagged";
+      const tagged = status === "tagged" && type;
       await onSave(
         {
           status,
-          tag: tagged ? (tag as BankTag) : null,
-          busId: tagged && (tag === "bus" || tag === "salary") ? busId || null : null,
-          category: tagged && (tag === "bus" || tag === "company") ? category || null : null,
-          crewPersonId: tagged && tag === "salary" ? personId || null : null,
+          tag: tagged ? type.tag : null,
+          busIds: tagged ? buses.filter((bus) => busIds.includes(bus.id)).map((bus) => bus.id) : [],
+          category: tagged ? (chosenOption?.category ?? type.category) : null,
+          crewPersonId: tagged && type.needsPerson ? personId || null : null,
           note,
         },
-        tagged && remember,
+        Boolean(tagged) && remember,
       );
       setOpen(false);
     } catch (saveError) {
@@ -419,28 +501,34 @@ function TransactionCard({
     }
   };
 
-  const suggestion =
-    row.status === "new" && row.suggestedCrewPersonId
-      ? `Looks like ${nameOf(crew, row.suggestedCrewPersonId)}${row.suggestedBusId ? `, ${nameOf(buses, row.suggestedBusId)}` : ""}`
-      : "";
+  const busNames = (list: string[]) => list.map((id) => nameOf(buses, id)).filter(Boolean).join(", ");
+  const reason = suggestionReason(
+    row,
+    rules,
+    nameOf(crew, row.suggestedCrewPersonId),
+    nameOf(buses, row.suggestedBusId),
+  );
   const taggedAs =
     row.status === "tagged"
-      ? [tagLabel(row.tag), nameOf(crew, row.crewPersonId), nameOf(buses, row.busId), categoryLabel(row.category)]
-          .filter(Boolean)
-          .join(" · ")
+      ? [bankTypeLabel(row.tag, row.category), nameOf(crew, row.crewPersonId), busNames(row.busIds)].filter(Boolean).join(" · ")
       : "";
+  const account = row.accountRef === "HPCL" ? "HPCL fuel card" : `${SOURCE_LABEL[row.source]} …${row.accountRef}`;
 
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
-      <div className="flex items-start justify-between gap-3">
+      <button
+        type="button"
+        aria-expanded={showDetails}
+        onClick={() => setShowDetails((now) => !now)}
+        className="flex items-start justify-between gap-3 text-left"
+      >
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-ink">{row.counterparty || "(no name in the mail)"}</p>
           <p className="truncate text-xs text-muted">
-            {istTime(row.occurredAt)} · {SOURCE_LABEL[row.source]} {row.accountRef === "HPCL" ? "" : `…${row.accountRef}`} ·{" "}
-            {row.channel.replace("_", " ").toUpperCase()}
+            {istTime(row.occurredAt)} · {account}
             {row.place ? ` · ${row.place}` : ""}
           </p>
-          {suggestion ? <p className="text-xs text-brand">{suggestion}</p> : null}
+          {reason && !showDetails ? <p className="text-xs text-brand">Suggested: {reason}</p> : null}
           {taggedAs ? <p className="text-xs text-muted">{taggedAs}</p> : null}
           {row.note && !open ? <p className="text-xs text-muted">{row.note}</p> : null}
         </div>
@@ -449,9 +537,37 @@ function TransactionCard({
             {row.direction === "credit" ? "+" : "−"}
             {rupees(row.amountPaise)}
           </span>
-          {row.status === "ignored" ? <Badge>Ignored</Badge> : row.status === "new" && row.tag ? <Badge tone="warn">{tagLabel(row.tag)}?</Badge> : null}
+          {row.status === "ignored" ? (
+            <Badge>Ignored</Badge>
+          ) : row.status === "new" && row.tag ? (
+            <Badge tone="warn">{bankTypeLabel(row.tag, row.category)}?</Badge>
+          ) : null}
+          <span className="text-xs text-muted">{showDetails ? "Less" : "Details"}</span>
         </div>
-      </div>
+      </button>
+
+      {showDetails ? (
+        <dl className="grid gap-3 rounded-lg bg-subtle p-3 sm:grid-cols-2">
+          <Detail label="When">{istTime(row.occurredAt)}</Detail>
+          <Detail label="Account">{account}</Detail>
+          <Detail label={row.direction === "credit" ? "From" : "To"}>
+            {row.counterparty || "Not in the mail"}
+            {row.counterpartyAccount ? ` · a/c …${row.counterpartyAccount}` : ""}
+          </Detail>
+          {row.place ? <Detail label="Place">{row.place}</Detail> : null}
+          <div className="sm:col-span-2">
+            <Detail label="Description">{row.description || "Not saved for this transaction."}</Detail>
+          </div>
+          <div className="sm:col-span-2">
+            <Detail label="Suggested tag">
+              {reason ||
+                (row.status === "new"
+                  ? "None yet. Tag it and tick “Suggest the same” to have the next one from this payee suggested."
+                  : "Already reviewed.")}
+            </Detail>
+          </div>
+        </dl>
+      ) : null}
 
       {reviewer && !open ? (
         <button type="button" className="self-start text-sm font-semibold text-brand" onClick={() => setOpen(true)}>
@@ -463,16 +579,28 @@ function TransactionCard({
         <div className="grid gap-3 lg:grid-cols-2">
           <label className={LABEL}>
             What is it
-            <select className={FIELD} value={tag} onChange={(event) => setTag(event.target.value as BankTag | "")}>
+            <select className={FIELD} value={typeId} onChange={(event) => setTypeId(event.target.value)}>
               <option value="">Choose</option>
-              {BANK_TAGS.map((item) => (
+              {types.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>
               ))}
             </select>
           </label>
-          {needsPerson ? (
+          {type?.options ? (
+            <label className={LABEL}>
+              Which {type.label.toLowerCase()}
+              <select className={FIELD} value={chosenOption?.category ?? ""} onChange={(event) => setOption(event.target.value)}>
+                {type.options.map((item) => (
+                  <option key={item.category} value={item.category}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {type?.needsPerson ? (
             <label className={LABEL}>
               Crew person
               <select className={FIELD} value={personId} onChange={(event) => setPersonId(event.target.value)}>
@@ -485,31 +613,33 @@ function TransactionCard({
               </select>
             </label>
           ) : null}
-          {needsBus || needsPerson ? (
-            <label className={LABEL}>
-              Bus{needsPerson ? " (optional)" : ""}
-              <select className={FIELD} value={busId} onChange={(event) => setBusId(event.target.value)}>
-                <option value="">{needsPerson ? "No bus" : "Choose"}</option>
-                {buses.map((bus) => (
-                  <option key={bus.id} value={bus.id}>
-                    {bus.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          {tag === "bus" || tag === "company" ? (
-            <label className={LABEL}>
-              Kind of cost (optional)
-              <select className={FIELD} value={category} onChange={(event) => setCategory(event.target.value)}>
-                <option value="">Not set</option>
-                {COMPANY_EXPENSE_CATEGORIES.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {type && buses.length ? (
+            <fieldset className="flex flex-col gap-1.5 lg:col-span-2">
+              <legend className="text-sm font-semibold">Buses (optional, pick one or more)</legend>
+              <div className="flex flex-wrap gap-2">
+                {buses.map((bus) => {
+                  const picked = busIds.includes(bus.id);
+                  return (
+                    <label
+                      key={bus.id}
+                      className={`flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm ${
+                        picked ? "border-brand bg-brand-soft font-semibold text-brand" : "border-line"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-brand"
+                        checked={picked}
+                        onChange={() =>
+                          setBusIds((now) => (picked ? now.filter((id) => id !== bus.id) : [...now, bus.id]))
+                        }
+                      />
+                      {bus.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
           ) : null}
           <label className={`${LABEL} lg:col-span-2`}>
             Note

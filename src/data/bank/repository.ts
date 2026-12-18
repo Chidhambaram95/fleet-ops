@@ -11,6 +11,8 @@ import type { AlertSettings, BankSource, Channel } from "@domain/bank/types";
  */
 
 type Row = Record<string, unknown>;
+const ids = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && id !== "") : [];
 const strOrNull = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
 export type BankSettings = AlertSettings & {
@@ -40,10 +42,11 @@ export type BankTransaction = {
   suggestedBusId: string | null;
   status: "new" | "tagged" | "ignored";
   tag: BankTag | null;
-  busId: string | null;
+  busIds: string[];
   category: string | null;
   crewPersonId: string | null;
   note: string;
+  description: string;
 };
 
 export type UnreadableMail = { id: string; mailId: string; sender: string; subject: string; receivedAt: string; resolved: boolean };
@@ -101,10 +104,11 @@ function toTransaction(row: Row): BankTransaction {
     suggestedBusId: strOrNull(row.suggested_bus_id),
     status: row.status === "tagged" || row.status === "ignored" ? row.status : "new",
     tag: strOrNull(row.tag) as BankTag | null,
-    busId: strOrNull(row.bus_id),
+    busIds: ids(row.bus_ids),
     category: strOrNull(row.category),
     crewPersonId: strOrNull(row.crew_person_id),
     note: str(row.note),
+    description: str(row.description),
   };
 }
 
@@ -156,13 +160,28 @@ export async function listSavedForImport(
   };
 }
 
+/** Tag and category of every tagged row of the company, to put the most used types first. */
+export async function listTagUsage(
+  client: SupabaseClient,
+  organizationId: string,
+): Promise<{ tag: BankTag | null; category: string | null }[]> {
+  const { data, error } = await client
+    .from("bank_transactions")
+    .select("tag, category")
+    .eq("organization_id", organizationId)
+    .eq("status", "tagged")
+    .limit(5000);
+  throwIfError(error);
+  return ((data ?? []) as Row[]).map((row) => ({ tag: strOrNull(row.tag) as BankTag | null, category: strOrNull(row.category) }));
+}
+
 export async function listPayeeRules(client: SupabaseClient, organizationId: string): Promise<PayeeRule[]> {
   const { data, error } = await client.from("bank_payee_rules").select("*").eq("organization_id", organizationId);
   throwIfError(error);
   return ((data ?? []) as Row[]).map((row) => ({
     payeeKey: str(row.payee_key),
     tag: str(row.tag) as BankTag,
-    busId: strOrNull(row.bus_id),
+    busIds: ids(row.bus_ids),
     category: strOrNull(row.category),
     crewPersonId: strOrNull(row.crew_person_id),
   }));
@@ -235,7 +254,8 @@ export async function saveImport(
         suggested_crew_person_id: row.suggestedCrewPersonId,
         suggested_bus_id: row.suggestedBusId,
         tag: row.tag,
-        bus_id: row.busId,
+        bus_ids: row.busIds,
+        description: row.description,
         category: row.category,
         crew_person_id: row.crewPersonId,
       })),
@@ -269,7 +289,7 @@ export async function saveImport(
 export type ReviewInput = {
   status: "tagged" | "ignored" | "new";
   tag: BankTag | null;
-  busId: string | null;
+  busIds: string[];
   category: string | null;
   crewPersonId: string | null;
   note: string;
@@ -289,7 +309,7 @@ export async function reviewBankTransaction(
     .update({
       status: input.status,
       tag: input.tag,
-      bus_id: input.busId,
+      bus_ids: input.busIds,
       category: input.category,
       crew_person_id: input.crewPersonId,
       note: input.note,
@@ -305,7 +325,7 @@ export async function reviewBankTransaction(
         organization_id: organizationId,
         payee_key: transaction.payeeKey,
         tag: input.tag,
-        bus_id: input.busId,
+        bus_ids: input.busIds,
         category: input.category,
         crew_person_id: input.crewPersonId,
         updated_at: new Date().toISOString(),

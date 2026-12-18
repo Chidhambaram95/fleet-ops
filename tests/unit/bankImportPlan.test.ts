@@ -57,9 +57,9 @@ describe("import plan", () => {
   it("uses a remembered payee rule before guessing", () => {
     const plan = planImport(
       [debit("m1", "Murugan")],
-      context({ rules: [{ payeeKey: "murugan", tag: "salary", busId: "bus-b", category: null, crewPersonId: "p1" }] }),
+      context({ rules: [{ payeeKey: "murugan", tag: "salary", busIds: ["bus-b"], category: null, crewPersonId: "p1" }] }),
     );
-    expect(plan.inserts[0]).toMatchObject({ tag: "salary", busId: "bus-b", crewPersonId: "p1", suggestedCrewPersonId: null });
+    expect(plan.inserts[0]).toMatchObject({ tag: "salary", busIds: ["bus-b"], crewPersonId: "p1", suggestedCrewPersonId: null });
   });
 
   it("gives a debit the full payee name from its settled mail", () => {

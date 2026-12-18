@@ -373,6 +373,26 @@ function skip(reason: SkipReason): ParseOutcome {
   return { status: "skipped", reason };
 }
 
+/**
+ * The bank's own sentence for a transaction, to show as its description:
+ * greetings and the footer (helpline, disclaimer) cut off, and any run of 7 or
+ * more digits (account, phone or card numbers) cut to its last four, so no
+ * full number is stored. At most 300 characters.
+ */
+export function describeMail(body: string): string {
+  let text = squash(body);
+  text = text.replace(/^(dear (customer|sir|madam)[^,.:]*[,.:]?\s*)/i, "");
+  text = text.replace(/^(greetings from [^!.]*[!.]*\s*)/i, "");
+  text = text.replace(/^(this is to inform you that,?\s*)/i, "");
+  const footer = text.search(
+    /\b(not you\?|for disputes|kvb note|notify the bank|if you did not|if this (transaction|was) not|disclaimer|warm regards|regards,|this is a system generated|please do not reply)/i,
+  );
+  if (footer > 0) text = text.slice(0, footer);
+  text = text.replace(/\d{7,}/g, (digits) => `XX${digits.slice(-4)}`);
+  text = text.replace(/[\s,.*-]+$/, "").trim();
+  return text.length > 300 ? `${text.slice(0, 299).trimEnd()}…` : text;
+}
+
 /** One line, single spaces: alert bodies come wrapped in table bars and line breaks. */
 function squash(value: string): string {
   return value.replace(/\|/g, " ").replace(/\s+/g, " ").trim();

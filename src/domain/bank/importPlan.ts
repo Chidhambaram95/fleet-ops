@@ -1,4 +1,4 @@
-import { readAlertMail } from "./parse";
+import { describeMail, readAlertMail } from "./parse";
 import { matchCrew, payeeKey, suggestBus, type CrewDay, type CrewName } from "./match";
 import type { AlertMail, AlertSettings, ParsedAlert, SkipReason } from "./types";
 
@@ -16,7 +16,8 @@ export type BankTag =
   | "personal"
   | "own_transfer"
   | "fuel_topup"
-  | "intercity_income";
+  | "intercity_income"
+  | "other_income";
 
 export const BANK_TAGS: { id: BankTag; label: string }[] = [
   { id: "bus", label: "Bus cost" },
@@ -26,13 +27,15 @@ export const BANK_TAGS: { id: BankTag; label: string }[] = [
   { id: "own_transfer", label: "Own transfer" },
   { id: "fuel_topup", label: "Fuel card top-up" },
   { id: "intercity_income", label: "IntrCity payout" },
+  { id: "other_income", label: "Other income" },
 ];
 
 /** A remembered answer for one payee. */
 export type PayeeRule = {
   payeeKey: string;
   tag: BankTag;
-  busId: string | null;
+  /** Buses the spend is for; empty when none were picked. */
+  busIds: string[];
   category: string | null;
   crewPersonId: string | null;
 };
@@ -41,12 +44,14 @@ export type PayeeRule = {
 export type PlannedTransaction = Omit<ParsedAlert, "kind"> & {
   kind: Exclude<ParsedAlert["kind"], "neft_settled">;
   mailId: string;
+  /** The bank's own sentence for the transaction, with long numbers masked (see describeMail). */
+  description: string;
   payeeKey: string;
   suggestedCrewPersonId: string | null;
   suggestedBusId: string | null;
   /** Filled from a payee rule or the kind of alert; the row stays "new" until reviewed. */
   tag: BankTag | null;
-  busId: string | null;
+  busIds: string[];
   category: string | null;
   crewPersonId: string | null;
 };
@@ -114,15 +119,15 @@ function suggestionsFor(
   alert: Omit<ParsedAlert, "kind"> & { kind: PlannedTransaction["kind"] },
   key: string,
   context: ImportContext,
-): Pick<PlannedTransaction, "suggestedCrewPersonId" | "suggestedBusId" | "tag" | "busId" | "category" | "crewPersonId"> {
-  const none = { suggestedCrewPersonId: null, suggestedBusId: null, tag: null, busId: null, category: null, crewPersonId: null };
+): Pick<PlannedTransaction, "suggestedCrewPersonId" | "suggestedBusId" | "tag" | "busIds" | "category" | "crewPersonId"> {
+  const none = { suggestedCrewPersonId: null, suggestedBusId: null, tag: null, busIds: [], category: null, crewPersonId: null };
 
   const rule = key ? context.rules.find((candidate) => candidate.payeeKey === key) : undefined;
   if (rule) {
     return {
       ...none,
       tag: rule.tag,
-      busId: rule.busId,
+      busIds: [...rule.busIds],
       category: rule.category,
       crewPersonId: rule.crewPersonId,
     };
@@ -205,6 +210,7 @@ export function planImport(mails: AlertMail[], context: ImportContext): ImportPl
       ...alert,
       kind,
       mailId: mail.mailId,
+      description: describeMail(mail.body),
       payeeKey: key,
       ...suggestionsFor({ ...alert, kind }, key, context),
     });
