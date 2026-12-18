@@ -87,6 +87,8 @@ export type AlertSettings = {
   cardAccounts: Record<string, string>;
   /** Payer names (or a part of them) that mean an IntrCity payout into HDFC. */
   intercityPayers: string[];
+  /** Last four digits of the company's own HDFC accounts. */
+  hdfcAccounts: string[];
   /** True when the company tracks an HPCL DriveTrack wallet. */
   hpclTracked: boolean;
 };

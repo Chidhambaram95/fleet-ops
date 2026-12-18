@@ -7,7 +7,7 @@ const KVB = "KVB-no.reply@kvb.bank.in";
 const HPCL = "report@drivetrackplus.com";
 
 const context = (over: Partial<ImportContext> = {}): ImportContext => ({
-  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: ["SAMPLE PAYER"], hpclTracked: true },
+  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: ["SAMPLE PAYER"], hdfcAccounts: ["4444"], hpclTracked: true },
   crew: [
     { id: "p1", name: "Murugan" },
     { id: "p2", name: "Kannan" },

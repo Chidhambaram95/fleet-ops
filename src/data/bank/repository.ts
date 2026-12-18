@@ -71,6 +71,7 @@ export async function getBankSettings(client: SupabaseClient, organizationId: st
     ownAccounts,
     cardAccounts,
     intercityPayers: list(row.intercity_payers),
+    hdfcAccounts: ((accounts.data ?? []) as Row[]).filter((account) => account.bank === "hdfc").map((account) => str(account.account_ref)),
     hpclTracked: ((accounts.data ?? []) as Row[]).some((account) => account.bank === "hpcl"),
     reviewers: list(row.reviewers),
     readFrom: str(row.read_from),

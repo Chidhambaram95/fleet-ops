@@ -18,7 +18,7 @@ const KEY = `fobank_${"ab".repeat(32)}`;
 const KVB = "KVB-no.reply@kvb.bank.in";
 
 const context = (over: Partial<ImportContext> = {}): ImportContext & { readFrom: string } => ({
-  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: [], hpclTracked: true },
+  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: [], hdfcAccounts: ["4444"], hpclTracked: true },
   crew: [{ id: "p1", name: "Murugan" }],
   crewDays: [],
   loginBus: {},
@@ -150,6 +150,24 @@ describe("accounts not in the company's settings", () => {
     };
     const plan = planFeed([card], context());
     expect(plan.inserts[0]).toMatchObject({ kind: "card_debit", accountRef: "1111" });
+  });
+});
+
+describe("rows the database would refuse", () => {
+  it("lists them as unreadable instead of blocking the batch", () => {
+    const odd = { ...debit("odd"), body: debit("odd").body.replace("A/c X1111", "A/c X1111") };
+    const base = context();
+    // A card whose account is mapped to something that isn't four digits.
+    const card = {
+      ...debit("card"),
+      body: "Card No. XX2222 Debited INR 500.00 on 09-Dec-26 12:00:00 * SAMPLE SHOP/TOWN/12:00 PM * Avl Bal is INR 8,500.00",
+    };
+    const plan = planFeed([card, odd], {
+      ...base,
+      settings: { ...base.settings, ownAccounts: ["1111", "HDFC"], cardAccounts: { "2222": "HDFC" } },
+    });
+    expect(plan.inserts.map((row) => row.mailId)).toEqual(["odd"]);
+    expect(plan.unreadable.map((row) => row.mailId)).toEqual(["card"]);
   });
 });
 

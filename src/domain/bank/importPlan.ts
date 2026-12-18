@@ -181,6 +181,11 @@ export function planImport(mails: AlertMail[], context: ImportContext): ImportPl
       continue;
     }
     const { alert } = outcome;
+    // A row the database would refuse is listed instead, so one odd mail never blocks the rest.
+    if (!/^(\d{4}|HPCL)$/.test(alert.accountRef) || !(alert.amountPaise > 0) || Number.isNaN(Date.parse(alert.occurredAt))) {
+      plan.unreadable.push({ mailId: mail.mailId, sender: mail.from, subject: mail.subject, receivedAt: mail.receivedAt });
+      continue;
+    }
     if (alert.kind === "neft_settled") {
       settled.push(alert);
       continue;

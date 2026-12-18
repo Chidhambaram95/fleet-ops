@@ -1,7 +1,7 @@
 -- Database checks for migration 0041 (bank alert Gmail feed). Runs inside one
 -- transaction and rolls back, so it leaves no data behind. Run with
 -- scripts/test-db.sh against a local or test database that has migrations
--- 0001 to 0041 (never production). All names, amounts and references here are
+-- 0001 to 0042 (never production). All names, amounts and references here are
 -- made up.
 \set ON_ERROR_STOP 1
 \set QUIET 1
@@ -47,6 +47,7 @@ insert into public.bank_alert_settings (organization_id, reviewers) values
   ('00000000-0000-0000-0000-00000000041b', array['00000000-0000-0000-0000-0000000041b1']::uuid[]);
 insert into public.bank_accounts (organization_id, bank, account_ref, card_refs) values
   ('00000000-0000-0000-0000-00000000041a', 'kvb', '1111', array['2222']),
+  ('00000000-0000-0000-0000-00000000041a', 'hdfc', '4444', '{}'),
   ('00000000-0000-0000-0000-00000000041b', 'kvb', '9999', '{}');
 
 set local role authenticated;
@@ -153,7 +154,8 @@ do $$ declare ctx jsonb; begin
     raise exception 'FAIL K3 A''s key should read A''s crew only: %', ctx -> 'crew';
   end if;
   if ctx -> 'settings' -> 'ownAccounts' <> '["1111"]'::jsonb or ctx -> 'settings' ->> 'readFrom' <> '2026-12-01'
-     or ctx -> 'settings' -> 'hpclTracked' <> 'false'::jsonb or ctx -> 'settings' -> 'cardAccounts' <> '{"2222": "1111"}'::jsonb then
+     or ctx -> 'settings' -> 'hpclTracked' <> 'false'::jsonb
+     or ctx -> 'settings' -> 'hdfcAccounts' <> '["4444"]'::jsonb or ctx -> 'settings' -> 'cardAccounts' <> '{"2222": "1111"}'::jsonb then
     raise exception 'FAIL K3 A''s settings wrong: %', ctx -> 'settings';
   end if;
   begin
