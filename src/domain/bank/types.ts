@@ -75,7 +75,9 @@ export type SkipReason =
   | "otp_or_login"
   | "not_a_transaction"
   | "duplicate_notice"
-  | "hdfc_not_tracked";
+  | "hdfc_not_tracked"
+  /** A KVB account or card, or the HPCL wallet, that isn't in the company's bank settings. */
+  | "account_not_tracked";
 
 /** One company's settings that the import needs to decide what to keep. */
 export type AlertSettings = {
@@ -85,4 +87,6 @@ export type AlertSettings = {
   cardAccounts: Record<string, string>;
   /** Payer names (or a part of them) that mean an IntrCity payout into HDFC. */
   intercityPayers: string[];
+  /** True when the company tracks an HPCL DriveTrack wallet. */
+  hpclTracked: boolean;
 };

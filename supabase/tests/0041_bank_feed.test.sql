@@ -152,7 +152,8 @@ do $$ declare ctx jsonb; begin
   if ctx is null or ctx -> 'crew' -> 0 ->> 'name' <> 'Driver One' or jsonb_array_length(ctx -> 'crew') <> 1 then
     raise exception 'FAIL K3 A''s key should read A''s crew only: %', ctx -> 'crew';
   end if;
-  if ctx -> 'settings' -> 'ownAccounts' <> '["1111"]'::jsonb or ctx -> 'settings' ->> 'readFrom' <> '2026-12-01' then
+  if ctx -> 'settings' -> 'ownAccounts' <> '["1111"]'::jsonb or ctx -> 'settings' ->> 'readFrom' <> '2026-12-01'
+     or ctx -> 'settings' -> 'hpclTracked' <> 'false'::jsonb or ctx -> 'settings' -> 'cardAccounts' <> '{"2222": "1111"}'::jsonb then
     raise exception 'FAIL K3 A''s settings wrong: %', ctx -> 'settings';
   end if;
   begin

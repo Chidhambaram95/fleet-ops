@@ -18,7 +18,7 @@ const KEY = `fobank_${"ab".repeat(32)}`;
 const KVB = "KVB-no.reply@kvb.bank.in";
 
 const context = (over: Partial<ImportContext> = {}): ImportContext & { readFrom: string } => ({
-  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: [] },
+  settings: { ownAccounts: ["1111"], cardAccounts: { "2222": "1111" }, intercityPayers: [], hpclTracked: true },
   crew: [{ id: "p1", name: "Murugan" }],
   crewDays: [],
   loginBus: {},
@@ -119,6 +119,37 @@ describe("feed plan", () => {
     expect(parsed?.settings.cardAccounts).toEqual({ "2222": "1111" });
     expect(parsed?.saved[0].amountPaise).toBe(100);
     expect(feedContextFrom(null)).toBeNull();
+  });
+});
+
+describe("accounts not in the company's settings", () => {
+  it("skips KVB debits, card swipes and HPCL top-ups for untracked accounts", () => {
+    const other = debit("other", "KVBLH00000000003");
+    other.body = other.body.replace("A/c X1111", "A/c X5555");
+    const card = {
+      ...debit("card"),
+      body: "Card No. XX7777 Debited INR 500.00 on 09-Dec-26 12:00:00 * SAMPLE SHOP/TOWN/12:00 PM * Avl Bal is INR 8,500.00",
+    };
+    const hpcl: AlertMail = {
+      mailId: "h1",
+      from: "report@drivetrackplus.com",
+      subject: "CCMS Recharge Confirmation",
+      body: "Dear Customer, CCMS Recharge through ICICI UPI of Rs. 5000.00 bearing Track ID 30600000000000001, initiated on 10/12/2026 9:15:00 PM was successful . Your present balance is 5100.00.",
+      receivedAt: "2026-12-10T15:50:00Z",
+    };
+    const base = context();
+    const plan = planFeed([other, card, hpcl, debit("own")], { ...base, settings: { ...base.settings, hpclTracked: false } });
+    expect(plan.inserts.map((row) => row.mailId)).toEqual(["own"]);
+    expect(plan.skipped.account_not_tracked).toBe(3);
+  });
+
+  it("keeps a card swipe on a tracked card and an HPCL top-up when the wallet is tracked", () => {
+    const card = {
+      ...debit("card"),
+      body: "Card No. XX2222 Debited INR 500.00 on 09-Dec-26 12:00:00 * SAMPLE SHOP/TOWN/12:00 PM * Avl Bal is INR 8,500.00",
+    };
+    const plan = planFeed([card], context());
+    expect(plan.inserts[0]).toMatchObject({ kind: "card_debit", accountRef: "1111" });
   });
 });
 

@@ -137,6 +137,7 @@ export function feedContextFrom(raw: unknown): (ImportContext & { readFrom: stri
       ownAccounts: strings(settings.ownAccounts),
       cardAccounts,
       intercityPayers: strings(settings.intercityPayers),
+      hpclTracked: settings.hpclTracked === true,
     },
     crew: list(data.crew).map((row) => ({ id: text(row.id), name: text(row.name) })),
     crewDays: list(data.crewDays).map((row) => ({ personId: text(row.personId), busId: text(row.busId), day: text(row.day) })),

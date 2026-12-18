@@ -168,6 +168,10 @@ begin
           from public.bank_accounts as a
           where a.organization_id = org and a.tracked and a.bank = 'kvb'
         ), '[]'::jsonb),
+        'hpclTracked', exists (
+          select 1 from public.bank_accounts as a
+          where a.organization_id = org and a.tracked and a.bank = 'hpcl'
+        ),
         'cardAccounts', coalesce((
           select jsonb_object_agg(card, a.account_ref)
           from public.bank_accounts as a, unnest(a.card_refs) as card
