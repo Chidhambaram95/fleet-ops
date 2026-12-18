@@ -166,6 +166,11 @@ export function planImport(mails: AlertMail[], context: ImportContext): ImportPl
       continue;
     }
     seen.add(mail.mailId);
+    if (mail.unverified) {
+      // The bank's signature didn't check out: list it, never read it.
+      plan.unreadable.push({ mailId: mail.mailId, sender: mail.from, subject: mail.subject, receivedAt: mail.receivedAt });
+      continue;
+    }
     const outcome = readAlertMail(mail, context.settings);
     if (outcome.status === "skipped") {
       plan.skipped[outcome.reason] = (plan.skipped[outcome.reason] ?? 0) + 1;
