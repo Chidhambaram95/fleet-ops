@@ -51,8 +51,21 @@ export type PlannedTransaction = Omit<ParsedAlert, "kind"> & {
   crewPersonId: string | null;
 };
 
-/** A row already saved, as far as the import needs it. */
-export type SavedTransaction = { id: string; mailId: string; reference: string; counterparty: string };
+/**
+ * A row already saved, as far as the import needs it. The money fields let the
+ * import spot the same transaction arriving under another mail id (a mail
+ * pasted by hand and later read by the Gmail feed).
+ */
+export type SavedTransaction = {
+  id: string;
+  mailId: string;
+  reference: string;
+  counterparty: string;
+  source?: string;
+  accountRef?: string;
+  amountPaise?: number;
+  occurredAt?: string;
+};
 
 export type ImportContext = {
   settings: AlertSettings;
@@ -172,6 +185,10 @@ export function planImport(mails: AlertMail[], context: ImportContext): ImportPl
       settled.push(alert);
       continue;
     }
+    if (context.saved.some((row) => sameTransaction(row, alert))) {
+      plan.alreadyRead += 1;
+      continue;
+    }
     const kind = alert.kind;
     const key = payeeKey(alert.counterparty);
     plan.inserts.push({
@@ -205,6 +222,27 @@ export function planImport(mails: AlertMail[], context: ImportContext): ImportPl
     plan.settledWithoutDebit += 1;
   }
   return plan;
+}
+
+const minuteOf = (iso: string) => {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? null : Math.floor(time / 60000);
+};
+
+/**
+ * True when a saved row is the same transaction as a newly read alert: same
+ * bank, account and amount, and the same bank reference. When neither has a
+ * reference, the same minute stands in for it.
+ */
+export function sameTransaction(saved: SavedTransaction, alert: ParsedAlert): boolean {
+  if (saved.source !== alert.source || saved.accountRef !== alert.accountRef || saved.amountPaise !== alert.amountPaise) {
+    return false;
+  }
+  const savedRef = saved.reference.trim();
+  const alertRef = (alert.reference ?? "").trim();
+  if (savedRef || alertRef) return savedRef === alertRef;
+  const a = minuteOf(saved.occurredAt ?? "");
+  return a !== null && a === minuteOf(alert.occurredAt);
 }
 
 /** A short, stable id for a pasted mail, so pasting it twice doesn't save it twice. */

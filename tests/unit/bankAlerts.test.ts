@@ -9,6 +9,7 @@ const settings: AlertSettings = {
   ownAccounts: ["1111"],
   cardAccounts: { "2222": "1111" },
   intercityPayers: ["SAMPLE PAYER"],
+  hpclTracked: true,
 };
 
 const KVB = "KVB-no.reply@kvb.bank.in";

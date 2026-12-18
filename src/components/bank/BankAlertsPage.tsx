@@ -18,6 +18,7 @@ import { listCrewPeople, listDayCrewBetween } from "@data/crew/people";
 import { createSupabaseOperationsRepository } from "@data/operations/supabaseRepository";
 import { BANK_TAGS, planImport, readPastedMails, type BankTag, type ImportPlan } from "@domain/bank/importPlan";
 import { balanceGaps } from "@domain/bank/match";
+import { FeedCard } from "./FeedCard";
 import { COMPANY_EXPENSE_CATEGORIES } from "@domain/money/catalog";
 import { endOfMonth, firstOfMonth, shiftDate, todayInIst } from "@domain/platform/dates";
 import { useSession } from "@/components/billing/OrgContext";
@@ -146,6 +147,8 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
               ))}
             </Card>
           ) : null}
+
+          <FeedCard organizationId={organizationId} reviewer={reviewer} />
 
           {reviewer ? (
             <ImportCard

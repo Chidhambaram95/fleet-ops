@@ -17,9 +17,21 @@ export function readAlertMail(mail: AlertMail, settings: AlertSettings): ParseOu
   const text = squash(mail.body);
   if (/tokencode/i.test(subject) || /\bOTP\b|one[- ]time password/i.test(text)) return skip("otp_or_login");
 
-  if (sender === "kvb") return readKvb(subject, text, mail, settings);
+  if (sender === "kvb") return onlyTracked(readKvb(subject, text, mail, settings), settings);
   if (sender === "hdfc") return readHdfc(text, mail, settings);
-  return readHpcl(subject, text);
+  return onlyTracked(readHpcl(subject, text), settings);
+}
+
+/**
+ * Keeps a KVB or HPCL transaction only when its account, card or wallet is in
+ * the company's bank settings, so other accounts that write to the same Gmail
+ * never reach the review list. (HDFC has its own rules in readHdfc.)
+ */
+function onlyTracked(outcome: ParseOutcome, settings: AlertSettings): ParseOutcome {
+  if (outcome.status !== "parsed") return outcome;
+  const { alert } = outcome;
+  const tracked = alert.source === "hpcl" ? settings.hpclTracked : settings.ownAccounts.includes(alert.accountRef);
+  return tracked ? outcome : skip("account_not_tracked");
 }
 
 // ---------------------------------------------------------------- senders
