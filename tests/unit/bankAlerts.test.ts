@@ -9,7 +9,7 @@ const settings: AlertSettings = {
   ownAccounts: ["1111"],
   cardAccounts: { "2222": "1111" },
   intercityPayers: ["SAMPLE PAYER"],
-  hpclTracked: true,
+  hdfcAccounts: ["4444"], hpclTracked: true,
 };
 
 const KVB = "KVB-no.reply@kvb.bank.in";
@@ -243,9 +243,18 @@ describe("HDFC mails", () => {
     );
     expect(alert).toMatchObject({
       kind: "transfer_out",
+      // The mail doesn't name the HDFC account; the company's only one is used.
+      accountRef: "4444",
       occurredAt: "2026-12-16T19:39:04+05:30",
       reference: "ABCDR52026121600000001",
     });
+    const completed = mail(
+      HDFC,
+      "View: Account update for your HDFC Bank A/c",
+      "Important Note: Your RTGS transfer has been completed successfully. Transaction Details: Amount: INR 5,00,000.00 Credited to beneficiary A/c ending: XX1111 Date & Time: 16-12-2026 at 19:39:04 Reference Number: ABCDR52026121600000001 Thank you",
+    );
+    expect(readAlertMail(completed, { ...settings, hdfcAccounts: [] }).status).toBe("unreadable");
+    expect(readAlertMail(completed, { ...settings, hdfcAccounts: ["4444", "5555"] }).status).toBe("unreadable");
     expect(
       readAlertMail(
         mail(HDFC, "View", "You have successfully initiated RTGS transaction of Rs. 500000 from your HDFC Bank A/c XX4444 for a transfer to payee Sample"),

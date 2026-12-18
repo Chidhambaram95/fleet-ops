@@ -232,11 +232,16 @@ function readHdfc(text: string, mail: AlertMail, settings: AlertSettings): Parse
   if (m) {
     const [, amount, to, day, time, reference] = m;
     if (!own.has(to)) return skip("hdfc_not_tracked");
+    // This mail doesn't always say which HDFC account the money left.
+    const from = hdfcAccount(text, settings);
+    if (!from) {
+      return { status: "unreadable", reason: "This HDFC transfer mail doesn't say which HDFC account it left." };
+    }
     return parsed({
       source: "hdfc",
       kind: "transfer_out",
       direction: "debit",
-      accountRef: hdfcAccount(text),
+      accountRef: from,
       amountPaise: paise(amount),
       occurredAt: istTime(numericDate(day), time),
       channel: "rtgs",
@@ -315,8 +320,11 @@ function readHdfc(text: string, mail: AlertMail, settings: AlertSettings): Parse
   return skip("hdfc_not_tracked");
 }
 
-function hdfcAccount(text: string): string {
-  return text.match(/HDFC Bank A\/c\s+X*(\d{4})/i)?.[1] ?? text.match(/account ending\s+x*(\d{4})/i)?.[1] ?? "HDFC";
+/** The HDFC account a mail names, else the company's only tracked HDFC account, else null. */
+function hdfcAccount(text: string, settings: AlertSettings): string | null {
+  const named = text.match(/HDFC Bank A\/c\s+X*(\d{4})/i)?.[1] ?? text.match(/account ending\s+x*(\d{4})/i)?.[1];
+  if (named) return named;
+  return settings.hdfcAccounts.length === 1 ? settings.hdfcAccounts[0] : null;
 }
 
 // ---------------------------------------------------------------- HPCL DriveTrack Plus
