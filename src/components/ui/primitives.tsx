@@ -179,19 +179,26 @@ export function BusSelect({
   );
 }
 
-/** A figure with a label, as a tile. Pass `href` to make the whole tile a link. */
+/**
+ * A figure with a label, as a tile. Pass `href` to make the whole tile a link,
+ * or `onClick` to make it a button (`pressed` marks the one that is open).
+ */
 export function KpiTile({
   label,
   value,
   detail,
   tone,
   href,
+  onClick,
+  pressed,
 }: {
   label: string;
   value: ReactNode;
   detail?: ReactNode;
   tone?: "in" | "out";
   href?: string;
+  onClick?: () => void;
+  pressed?: boolean;
 }) {
   const body = (
     <>
@@ -207,6 +214,18 @@ export function KpiTile({
     </>
   );
   const base = "flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface p-4";
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        aria-pressed={pressed}
+        onClick={onClick}
+        className={`${base} text-left hover:border-line-strong ${pressed ? "border-brand ring-1 ring-brand" : ""}`}
+      >
+        {body}
+      </button>
+    );
+  }
   return href ? (
     <Link href={href} className={`${base} hover:border-line-strong`}>
       {body}

@@ -61,7 +61,7 @@ const SOURCE_LABEL = { kvb: "KVB", hdfc: "HDFC", hpcl: "HPCL card" } as const;
 const tagLabel = (tag: BankTag | null) => BANK_TAGS.find((item) => item.id === tag)?.label ?? "Not tagged";
 const categoryLabel = (id: string | null) => COMPANY_EXPENSE_CATEGORIES.find((item) => item.id === id)?.label ?? "";
 
-type Filter = "new" | "tagged" | "ignored" | "all";
+type Filter = "new" | "tagged" | "ignored" | "all" | "in" | "out";
 type Named = { id: string; name: string };
 
 export function BankAlertsPage({ organizationId }: { organizationId: string }) {
@@ -100,7 +100,15 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
   const out = transactions.filter((row) => row.direction === "debit").reduce((sum, row) => sum + row.amountPaise, 0);
   const into = transactions.filter((row) => row.direction === "credit").reduce((sum, row) => sum + row.amountPaise, 0);
   const gaps = balanceGaps(transactions);
-  const shown = filter === "all" ? transactions : transactions.filter((row) => row.status === filter);
+  const shown =
+    filter === "all"
+      ? transactions
+      : filter === "in"
+        ? transactions.filter((row) => row.direction === "credit")
+        : filter === "out"
+          ? transactions.filter((row) => row.direction === "debit")
+          : transactions.filter((row) => row.status === filter);
+  const moneyCount = (direction: "debit" | "credit") => transactions.filter((row) => row.direction === direction).length;
   const openUnreadable = (data?.unreadable ?? []).filter((mail) => !mail.resolved);
 
   return (
@@ -128,10 +136,30 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
       {data?.settings.configured ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KpiTile label="To tag" value={counts.new} />
-            <KpiTile label="Tagged" value={counts.tagged} detail={counts.ignored ? `${counts.ignored} ignored` : undefined} />
-            <KpiTile label="Money out" value={rupees(out)} tone="out" />
-            <KpiTile label="Money in" value={rupees(into)} tone="in" />
+            <KpiTile label="To tag" value={counts.new} onClick={() => setFilter("new")} pressed={filter === "new"} />
+            <KpiTile
+              label="Tagged"
+              value={counts.tagged}
+              detail={counts.ignored ? `${counts.ignored} ignored` : undefined}
+              onClick={() => setFilter("tagged")}
+              pressed={filter === "tagged"}
+            />
+            <KpiTile
+              label="Money out"
+              value={rupees(out)}
+              tone="out"
+              detail={`${moneyCount("debit")} transactions · tap to list`}
+              onClick={() => setFilter("out")}
+              pressed={filter === "out"}
+            />
+            <KpiTile
+              label="Money in"
+              value={rupees(into)}
+              tone="in"
+              detail={`${moneyCount("credit")} transactions · tap to list`}
+              onClick={() => setFilter("in")}
+              pressed={filter === "in"}
+            />
           </div>
 
           {gaps.length ? (
@@ -148,17 +176,6 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
             </Card>
           ) : null}
 
-          <FeedCard organizationId={organizationId} reviewer={reviewer} />
-
-          {reviewer ? (
-            <ImportCard
-              organizationId={organizationId}
-              settings={data.settings}
-              onSaved={reload}
-              lookbackFrom={shiftDate(range.from, -40)}
-            />
-          ) : null}
-
           <Tabs
             value={filter}
             onChange={setFilter}
@@ -167,6 +184,8 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
               { id: "tagged", label: `Tagged (${counts.tagged})` },
               { id: "ignored", label: `Ignored (${counts.ignored})` },
               { id: "all", label: "All" },
+              { id: "in", label: `Money in (${moneyCount("credit")})` },
+              { id: "out", label: `Money out (${moneyCount("debit")})` },
             ]}
           />
           {shown.length ? (
@@ -213,6 +232,17 @@ export function BankAlertsPage({ organizationId }: { organizationId: string }) {
                 </div>
               ))}
             </Card>
+          ) : null}
+
+          <FeedCard organizationId={organizationId} reviewer={reviewer} />
+
+          {reviewer ? (
+            <ImportCard
+              organizationId={organizationId}
+              settings={data.settings}
+              onSaved={reload}
+              lookbackFrom={shiftDate(range.from, -40)}
+            />
           ) : null}
         </>
       ) : null}
@@ -287,46 +317,52 @@ function ImportCard({
   const skippedTotal = plan ? Object.values(plan.skipped).reduce((sum, count) => sum + (count ?? 0), 0) : 0;
 
   return (
-    <Card title="Add alert mails">
-      <p className="text-sm text-muted">
-        Paste mails written out with From, Subject and Date lines, a blank line and the mail, with a line of ===== between
-        mails. An export list in JSON works too. Pasting a mail twice saves it once.
-      </p>
-      <textarea
-        aria-label="Alert mails"
-        className={`${FIELD} h-40 py-2 font-mono text-xs lg:h-40`}
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setPlan(null);
-        }}
-      />
-      {plan ? (
-        <div className="flex flex-col gap-1 rounded-lg bg-subtle p-3 text-sm">
-          <p>
-            <strong>{plan.inserts.length}</strong> new transaction{plan.inserts.length === 1 ? "" : "s"} to save.
-          </p>
-          {plan.payeeUpdates.length ? <p>{plan.payeeUpdates.length} saved payee name(s) get their full name.</p> : null}
-          {plan.unreadable.length ? <p>{plan.unreadable.length} bank mail(s) couldn&apos;t be read and will be listed.</p> : null}
-          {skippedTotal ? <p>{skippedTotal} mail(s) left out: OTPs, notices and accounts not tracked.</p> : null}
-          {plan.alreadyRead ? <p>{plan.alreadyRead} mail(s) were read before.</p> : null}
-          {plan.settledWithoutDebit ? <p>{plan.settledWithoutDebit} &quot;settled&quot; mail(s) have no debit mail yet.</p> : null}
-          {plan.badBlocks ? <p>{plan.badBlocks} pasted block(s) had no sender, date or text.</p> : null}
-        </div>
-      ) : null}
-      {message ? <p className="text-sm text-money-in">{message}</p> : null}
-      {failure ? <ErrorText message={failure} /> : null}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={SECONDARY} disabled={busy || !text.trim()} onClick={read}>
-          Read mails
-        </button>
-        {plan && (plan.inserts.length || plan.payeeUpdates.length || plan.unreadable.length) ? (
-          <button type="button" className={PRIMARY} disabled={busy} onClick={save}>
-            Save
-          </button>
+    <details open={Boolean(text || plan || message)} className="rounded-xl border border-line bg-surface p-4">
+      <summary className="cursor-pointer text-sm">
+        <strong>Add alert mails by hand</strong>
+        <span className="text-muted"> · for mails the Gmail feed missed</span>
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">
+        <p className="text-sm text-muted">
+          Paste mails written out with From, Subject and Date lines, a blank line and the mail, with a line of ===== between
+          mails. An export list in JSON works too. Pasting a mail twice saves it once.
+        </p>
+        <textarea
+          aria-label="Alert mails"
+          className={`${FIELD} h-40 py-2 font-mono text-xs lg:h-40`}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setPlan(null);
+          }}
+        />
+        {plan ? (
+          <div className="flex flex-col gap-1 rounded-lg bg-subtle p-3 text-sm">
+            <p>
+              <strong>{plan.inserts.length}</strong> new transaction{plan.inserts.length === 1 ? "" : "s"} to save.
+            </p>
+            {plan.payeeUpdates.length ? <p>{plan.payeeUpdates.length} saved payee name(s) get their full name.</p> : null}
+            {plan.unreadable.length ? <p>{plan.unreadable.length} bank mail(s) couldn&apos;t be read and will be listed.</p> : null}
+            {skippedTotal ? <p>{skippedTotal} mail(s) left out: OTPs, notices and accounts not tracked.</p> : null}
+            {plan.alreadyRead ? <p>{plan.alreadyRead} mail(s) were read before.</p> : null}
+            {plan.settledWithoutDebit ? <p>{plan.settledWithoutDebit} &quot;settled&quot; mail(s) have no debit mail yet.</p> : null}
+            {plan.badBlocks ? <p>{plan.badBlocks} pasted block(s) had no sender, date or text.</p> : null}
+          </div>
         ) : null}
+        {message ? <p className="text-sm text-money-in">{message}</p> : null}
+        {failure ? <ErrorText message={failure} /> : null}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={SECONDARY} disabled={busy || !text.trim()} onClick={read}>
+            Read mails
+          </button>
+          {plan && (plan.inserts.length || plan.payeeUpdates.length || plan.unreadable.length) ? (
+            <button type="button" className={PRIMARY} disabled={busy} onClick={save}>
+              Save
+            </button>
+          ) : null}
+        </div>
       </div>
-    </Card>
+    </details>
   );
 }
 
